@@ -1,8 +1,8 @@
 {
-  "name": "pharos-sponsored-tx-kit",
+  "name": "pharos-sponsored-tx-challenge-starter-kit",
   "version": "1.0.0",
   "private": true,
-  "description": "Builder Starter Kit for the Pharos Atlantic v18.0 Sponsored Transaction Quota Protection Challenge",
+  "description": "Starter kit for the Pharos Atlantic Sponsored Transaction Quota Protection Challenge",
   "type": "module",
   "engines": {
     "node": ">=18.18.0"

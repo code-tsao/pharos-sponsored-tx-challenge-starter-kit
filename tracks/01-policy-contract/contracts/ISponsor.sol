@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.20;
 
-/// @notice Pharos v18.0 8-field native sponsorship interface (selector: 0x1e0cf379).
-/// @dev Legacy 7-field PaymentContext definitions are obsolete on Atlantic v18.0.
+/// @notice Pharos Atlantic 8-field native sponsorship interface (selector: 0x1e0cf379).
+/// @dev Legacy 7-field PaymentContext definitions are obsolete on Atlantic.
 interface ISponsor {
     struct Call {
         address to;

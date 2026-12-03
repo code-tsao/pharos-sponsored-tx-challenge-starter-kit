@@ -24,7 +24,7 @@ import {
 import { sizeSponsoredGas } from '../lib/gas_sizer.mjs';
 import { captureStateSnapshot, inspectTransactionForensics } from '../lib/forensics.mjs';
 
-const HELP = `Pharos Atlantic v18.0 Sponsored TX Starter Kit CLI
+const HELP = `Pharos Atlantic Sponsored TX Challenge Starter Kit CLI
 
 Usage:
   ./lab selfcheck                              Offline 0x53 RLP & 8-field willPay (0x1e0cf379) verification
@@ -92,8 +92,8 @@ async function askPrediction(promptText, validChoices, expectedChoice, explanati
     const matched = ans === String(expectedChoice);
     console.log(
       matched
-        ? `\n[Sharp call] Option [${expectedChoice}] matches Pharos v18.0 mechanics: ${explanation}\n`
-        : `\n[Watch the receipt!] Most EVM devs guess [${ans || '?'}], but on Pharos v18.0 it's [${expectedChoice}]: ${explanation}\n`
+        ? `\n[Sharp call] Option [${expectedChoice}] matches Pharos Atlantic mechanics: ${explanation}\n`
+        : `\n[Watch the receipt!] Most EVM devs guess [${ans || '?'}], but on Pharos Atlantic it's [${expectedChoice}]: ${explanation}\n`
     );
     return { chosen: ans, expectedChoice };
   } finally {
@@ -126,7 +126,7 @@ function resolvePayerAddress(config, payerFlag) {
 }
 
 async function cmdSelfcheck() {
-  // 1. Verify 8-field willPay selector matches v18.0 node expectation (0x1e0cf379)
+  // 1. Verify 8-field willPay selector matches the selector expected by Atlantic nodes (0x1e0cf379)
   const computedSelector = ethers.id(WILLPAY_SIGNATURE).slice(0, 10);
   if (computedSelector !== WILLPAY_SELECTOR) {
     throw new Error(`willPay selector mismatch: expected ${WILLPAY_SELECTOR}, got ${computedSelector}`);

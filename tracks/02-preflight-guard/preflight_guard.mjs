@@ -2,7 +2,7 @@
  * Track 2 Starter — Preflight Quota Guard & Pool Watermark SDK
  *
  * Problem this solves:
- *   On Pharos v18.0, if `willPay` approves a 0x53 transaction and the target contract later
+ *   On Pharos Atlantic, if `willPay` approves a 0x53 transaction and the target contract later
  *   reverts (e.g., invalid user input `0`), the user's quota AND the Payer's SponsorRegistry
  *   balance are STILL debited! Meanwhile, over-padding `gasLimit` silently burns extra quota
  *   inside `willPay` even when actual `gasUsed` is small.
@@ -28,7 +28,7 @@ export class SponsoredPreflightGuard {
 
   /**
    * Runs 3 pre-broadcast checks before signing a 0x53 transaction:
-   *   1. Sender activation check (`nonce > 0` on v18.0).
+   *   1. Sender activation check (`nonce > 0`).
    *   2. SponsorRegistry pool watermark check (`lockedBalanceOf(payer)`).
    *   3. Target execution simulation (`eth_call`) + tight +20% `eth_estimateGas` sizing
    *      to block business-layer reverts BEFORE they burn on-chain quota!

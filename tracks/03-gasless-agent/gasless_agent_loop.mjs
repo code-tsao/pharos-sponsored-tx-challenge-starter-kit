@@ -1,7 +1,7 @@
 /**
  * Track 3 Starter — "Activate Once, Run Gasless After" Minimal Agent Loop
  *
- * Demonstrates a clean state machine for autonomous agents or dApp frontends on Pharos v18.0:
+ * Demonstrates a clean state machine for autonomous agents or dApp frontends on Pharos Atlantic:
  *   State 1: Check if agent address is activated (`nonce > 0`).
  *   State 2: Perform 1-time self-activation if funded; otherwise surface actionable faucet prompt.
  *   State 3: Execute actions via `0x53` sponsorship while preserving the agent's own `msg.sender`.

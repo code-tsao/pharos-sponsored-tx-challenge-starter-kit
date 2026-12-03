@@ -1,8 +1,8 @@
-# Pharos Atlantic `v18.0` Sponsored TX Starter Kit
+# Pharos Atlantic Sponsored TX Challenge Starter Kit
 
 Turnkey CLI, `0x53` RLP encoder, receipt forensics engine, and challenge katas for the **Pharos Atlantic Sponsored Transaction Quota Protection Challenge** (Chain ID `688689`).
 
-> **Core Rule on `v18.0`**: **Activate once, run gasless after.** An address must complete one standard on-chain transaction (`nonce > 0`) before sending `0x53` sponsored transactions. Once activated, `0x53` preserves your original `msg.sender` with zero sender gas deduction when approved by a Sponsor contract.
+> **Activate once, run gasless after.** An address must complete one standard on-chain transaction (`nonce > 0`) before sending `0x53` sponsored transactions. Once activated, `0x53` preserves your original `msg.sender` with zero sender gas deduction when approved by a Sponsor contract.
 
 ## Pinned Protocol Rules (Read Before Broadcasting)
 
@@ -11,7 +11,7 @@ Turnkey CLI, `0x53` RLP encoder, receipt forensics engine, and challenge katas f
 3. **Fee attribution rule for submissions**: Shared `SponsorRegistry` / Vault balance deltas alone are **not** valid proof on a shared testnet pool. Use `./lab inspect <txHash>` to attribute fees from `receipt.type` (`0x53`), `gasUsed * effectiveGasPrice`, sender balance deltas, and decoded Payer logs.
 4. **Zero private keys in Git**: Never commit `.env`. Run `./lab proof-pack` before opening a PR—it scans your workspace and hard-fails if any secret key is detected.
 
-## Network & Contract Proxies (`v18.0`)
+## Network & Contract Proxies
 
 | Item | Value |
 | :--- | :--- |

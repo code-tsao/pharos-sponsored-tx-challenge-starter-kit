@@ -1,6 +1,6 @@
 {
   "network": {
-    "name": "Pharos Atlantic Testnet (v18.0)",
+    "name": "Pharos Atlantic Testnet",
     "chainId": 688689,
     "nativeSymbol": "PHRS",
     "defaultRpcUrl": "https://atlantic.dplabs-internal.com",
