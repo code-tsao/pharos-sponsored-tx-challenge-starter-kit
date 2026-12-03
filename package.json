@@ -1,0 +1,29 @@
+{
+  "name": "pharos-sponsored-tx-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Builder Starter Kit for the Pharos Atlantic v18.0 Sponsored Transaction Quota Protection Challenge",
+  "type": "module",
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "bin": {
+    "pharos-lab": "./scripts/lab.mjs"
+  },
+  "scripts": {
+    "selfcheck": "node scripts/lab.mjs selfcheck",
+    "preflight": "node scripts/lab.mjs preflight",
+    "activate": "node scripts/lab.mjs activate",
+    "warmup": "node scripts/lab.mjs warmup",
+    "probe": "node scripts/lab.mjs probe",
+    "send": "node scripts/lab.mjs send",
+    "inspect": "node scripts/lab.mjs inspect",
+    "proof:pack": "node scripts/lab.mjs proof-pack",
+    "challenge:01": "node challenges/01-identity-and-call-isolation.mjs",
+    "challenge:02": "node challenges/02-revert-and-ledger-forensics.mjs",
+    "challenge:03": "node challenges/03-bonus-concurrency-race.mjs"
+  },
+  "dependencies": {
+    "ethers": "6.17.0"
+  }
+}
