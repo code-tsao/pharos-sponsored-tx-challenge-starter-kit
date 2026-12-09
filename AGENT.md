@@ -32,6 +32,6 @@ The selfcheck runs offline with a built-in test wallet. It verifies the sponsor 
 
 ## Live commands and generated files
 
-`./lab preflight` reads the configured network and includes the RPC URL in its output. Redact credentials in that URL before sharing it. Transaction previews can also query RPC and load a configured wallet. Omit `--broadcast` for previews. The CLI treats its presence as authorization to submit, even in `--broadcast false`. Keep account B available for the challenge's successful control transaction.
+`./lab preflight` reads the configured network and reports the RPC hostname. Transaction previews can also query RPC and load a configured wallet. Omit `--broadcast` for previews. The CLI treats its presence as authorization to submit, even in `--broadcast false`. Keep account B available for the challenge's successful control transaction.
 
 Keep testnet wallet keys in the local environment or the ignored `.env` file. Use [.env.example](.env.example) for variable names. Detailed reports go in the ignored `reports/` directory. For a challenge submission, `./lab proof-pack` scans for leaked keys and writes `evidence/boundary-summary.json` and `SUBMISSION_PROOF.md`. Review those files before sharing them.

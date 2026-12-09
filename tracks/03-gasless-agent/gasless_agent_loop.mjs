@@ -19,7 +19,7 @@ export async function runGaslessAgentAction({ rpc, config, agentWallet, payer, t
       return {
         stage: 'NEEDS_ONE_TIME_ACTIVATION',
         agent: agentWallet.address,
-        nextAction: 'Run 1-time 21k-gas self-transfer activation, then retry gasless 0x53 loop.',
+        nextAction: 'Fund the sender from the Atlantic faucet, then retry.',
       };
     }
     return {

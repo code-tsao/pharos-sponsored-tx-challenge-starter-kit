@@ -3,7 +3,7 @@
     "name": "ISponsor",
     "selector_willPay": "0x1e0cf379",
     "humanReadable": [
-      "function willPay((uint256 chainId, address sender, uint64 nonce, uint64 flags, uint256 gasLimit, uint256 maxFeePerGas, (address to, uint256 value, bytes data)[] calls, bytes payerData) ctx) returns (bool)",
+      "function willPay((uint256 chainId, address sender, uint64 nonce, uint64 gasLimit, uint256 maxFeePerGas, uint256 effectivePriorityFeePerGas, (address to, uint256 value, bytes data)[] calls, bytes payerData) ctx) returns (bool)",
       "function registry() view returns (address)",
       "function lockedBalance() view returns (uint256)"
     ],
@@ -12,18 +12,16 @@
       "function currentPeriod() view returns (uint256)",
       "function periodSeconds() view returns (uint256)",
       "function lockedBalance() view returns (uint256)",
-      "function registry() view returns (address)",
-      "event QuotaSponsored(address indexed sender, uint256 indexed period, uint256 txCount, uint256 upfrontReservedWei, uint256 remainingAllowanceWei)"
+      "function registry() view returns (address)"
     ],
     "targetedSponsor": [
       "function sponsoredTarget(address account) view returns (address)",
       "function lockedBalance() view returns (uint256)",
-      "function registry() view returns (address)",
-      "event TargetedSponsored(address indexed sender, address indexed target, uint256 mode, uint256 gasLimit)"
+      "function registry() view returns (address)"
     ],
     "sponsorRegistry": [
       "function lockedBalanceOf(address sponsor) view returns (uint256)",
-      "function withdrawalOf(address sponsor) view returns (uint256 amount, uint256 unlockTime)",
+      "function withdrawalOf(address sponsor) view returns (uint256 amount, uint256 readyBlock)",
       "function paused() view returns (bool)",
       "function lockFor(address sponsor) payable"
     ],

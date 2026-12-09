@@ -14,9 +14,9 @@ interface ISponsor {
         uint256 chainId;
         address sender;
         uint64 nonce;
-        uint64 contextFlags;
-        uint256 gasLimit;
+        uint64 gasLimit;
         uint256 maxFeePerGas;
+        uint256 effectivePriorityFeePerGas;
         Call[] calls;
         bytes payerData;
     }
@@ -30,4 +30,5 @@ interface ISponsorRegistry {
     function lockFor(address sponsor) external payable;
     function lockedBalanceOf(address sponsor) external view returns (uint256);
     function withdraw(uint256 amount) external;
+    function setMaxGasPrice(uint256 maxGasPrice) external;
 }
