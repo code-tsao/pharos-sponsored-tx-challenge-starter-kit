@@ -1,9 +1,9 @@
 # Sponsor policy notes for Pharos Atlantic
 
-These notes collect the rules a `willPay` policy should follow on Atlantic (chain ID `688689`). They're adapted from the chain team's internal sponsorship guide and checked against this kit.
+These notes collect the rules a `willPay` policy should follow on Atlantic (chain ID `688689`). They're adapted from the sponsorship skill for this starter kit and checked against the live chain.
 
 > [!IMPORTANT]
-> Atlantic uses the 8-field `PaymentContext` with selector `0x1e0cf379`, defined in [ISponsor.sol](../tracks/01-policy-contract/contracts/ISponsor.sol). Clients send `payerData` as opaque bytes, and the node builds the context from the signed transaction. Material that describes a 7-field context with selector `0xf23fa270`, or a `payer_data` field that carries the encoded context, refers to a different deployment.
+> Atlantic uses the 8-field `PaymentContext` with selector `0x1e0cf379`, defined in [ISponsor.sol](../tracks/01-policy-contract/contracts/ISponsor.sol). Clients send `payerData` as opaque bytes (usually `0x`), and the node builds the context from the signed transaction. Live FaucetSponsor transactions carry `payerData = 0x`, and both public sponsors' bytecode contains `0x1e0cf379`. Ignore any description of a 7-field context with selector `0xf23fa270`, or of a `payer_data` field that must carry the encoded context.
 
 ## Writing `willPay`
 
