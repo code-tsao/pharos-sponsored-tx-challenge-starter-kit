@@ -24,6 +24,7 @@ The selfcheck runs offline with a built-in test wallet. It verifies the sponsor 
 | Gas estimates or fee attribution | [lib/gas_sizer.mjs](lib/gas_sizer.mjs) calculates the upfront budget. [lib/forensics.mjs](lib/forensics.mjs) interprets receipts, balance changes, and sponsor logs. |
 | Challenge exercises or starter implementations | [challenges/](challenges/) contains the exercises. [tracks/](tracks/) contains the Solidity sponsor policy, preflight guard, and gasless agent examples. |
 | Submitting and classifying sponsored steps | [lib/sponsored_step.mjs](lib/sponsored_step.mjs) signs, broadcasts, and labels each step `INCLUDED`, `REJECTED_BEFORE_INCLUSION`, or `INCONCLUSIVE_TIMEOUT`, and reuses Account B's control. |
+| Agent skill for sponsored transactions | [skills/pharos-sponsored-tx/SKILL.md](skills/pharos-sponsored-tx/SKILL.md). Keep it in step with the selector, context fields, and registry behaviour for the current Atlantic version (v0.19.0). |
 | The event sponsor | [contracts/ChallengeSponsor.sol](contracts/ChallengeSponsor.sol) with tests in [test/contracts/](test/contracts/). Run `forge test` (Foundry). Organizer steps are in [docs/ORGANIZER_RUNBOOK.md](docs/ORGANIZER_RUNBOOK.md). |
 
 ## Protocol behavior to preserve

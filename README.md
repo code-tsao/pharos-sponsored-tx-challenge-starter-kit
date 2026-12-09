@@ -102,6 +102,10 @@ Add `--fresh-control` to a kata to send a new B control instead of reusing the s
 
 See [docs/SPONSOR_POLICY_NOTES.md](docs/SPONSOR_POLICY_NOTES.md) for the rules a `willPay` policy should follow on Atlantic.
 
+## AI agent skill
+
+[skills/pharos-sponsored-tx/SKILL.md](skills/pharos-sponsored-tx/SKILL.md) is a skill for AI coding agents covering sponsored transactions on Atlantic testnet v0.19.0: encoding `0x53`, previewing with `eth_call`, running a payer, and writing `willPay` policies. Copy the folder into your agent's skills directory (for example `.agents/skills/`).
+
 ## Responsible Testing & Security Scope
 
 Do **not** test against official production payers, other participants' credentials, DoS/flood traffic, or chain admin permissions. If you suspect a genuine protocol or contract vulnerability (distinct from documented revert/quota charges), stop testing immediately and report it privately via the official security channel listed in the Challenge Guide.
