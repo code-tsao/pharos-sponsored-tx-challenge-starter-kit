@@ -2,8 +2,7 @@
 pragma solidity ^0.8.20;
 
 /// @notice Pharos Atlantic 8-field native sponsorship interface (selector: 0x1e0cf379).
-/// @dev Legacy 7-field PaymentContext definitions (selector 0xf23fa270) belong to other
-///      deployments and are not accepted on Atlantic.
+/// @dev Matches Pharos Atlantic testnet v0.19.0. The node builds the context from the signed 0x53 transaction.
 interface ISponsor {
     struct Call {
         address to;
