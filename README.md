@@ -21,7 +21,7 @@ Turnkey CLI, `0x53` RLP encoder, receipt forensics engine, and challenge katas f
 | **Explorer** | [https://atlantic.pharosscan.xyz/](https://atlantic.pharosscan.xyz/) |
 | **Public RPC** | `https://atlantic.dplabs-internal.com` (`500 req / 5 min`, max `64` pending/sender — **configure a free ZAN or Alchemy URL in `.env` first!**) |
 | **`FaucetSponsor` (Step 1 Warmup)** | `0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356` (Proxy) |
-| **`ChallengeSponsor` (Step 2 quota exercises)** | Published in the Step 2 guide. Set `PHAROS_CHALLENGE_SPONSOR` until `config.atlantic.json` includes it. Source: [`contracts/ChallengeSponsor.sol`](contracts/ChallengeSponsor.sol) |
+| **`ChallengeSponsor` (Step 2 quota exercises)** | `0xfa219F1493D5ee63cEbC266327E40F0A299D431B`. Source: [`contracts/ChallengeSponsor.sol`](contracts/ChallengeSponsor.sol). Preconfigured in `config.atlantic.json` |
 | **`ReferenceApp` (Step 2 target)** | `0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983`. Source: [`contracts/ReferenceApp.sol`](contracts/ReferenceApp.sol). `run(n)` succeeds for `n > 0`; `run(0)` reverts with `ZeroInput()` |
 | **`TargetedSponsor` (public example)** | `0x78e4F60a08118F57b63f063bAC296cC38a4adA66` (Proxy). Sponsors any sender calling an allowlisted contract. Not used for the A/B/C exercises |
 | **`SponsorRegistry`** | `0x6971878d08a820dcd2ac83a879752788ade4f6c5` |

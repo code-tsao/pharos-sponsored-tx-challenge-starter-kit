@@ -71,7 +71,23 @@ A second reviewer repeats the run from a clean clone. If the decline evidence or
 
 ## 4. Size budgets and enroll
 
-Size budgets as reservation per call × planned calls × retry margin. At 10 gwei, one `run(0)` at 150000 gas reserves 0.0015 PHRS. A budget of 0.01 PHRS for A and B covers the published exercises with room for retries.
+### Pilot results (Dec 9, 2026)
+
+ChallengeSponsor `0xfa219F1493D5ee63cEbC266327E40F0A299D431B` (record: [deployments/challenge-sponsor-688689.json](../deployments/challenge-sponsor-688689.json)). Two reviewer trios (`cohort_31`, `cohort_32`) ran preflight, kata 01 and kata 02 with `--broadcast` from clean clones. Both passed every check.
+
+| Step | Result | Gas used | Reserved from budget | Fee paid by |
+| --- | --- | --- | --- | --- |
+| B `run(1)` | Success, `0x1` | 34,266 | 0.000535 PHRS (estimate 44,564 × 1.2) | Sponsor |
+| C `run(1)`, zero quota | Declined, included with `0x0` | 29,120 | none | **C (sender)** |
+| A tamper (`value = 1`) | Declined, included with `0x0` | 27,399 | none | A (sender) |
+| A `run(0)` | Approved, target reverted, `0x0` | 34,233 | 0.0015 PHRS (150k fallback); `QuotaReserved` kept in receipt | Sponsor |
+| A direct `willPay` (0x02) | Self-paid, no budget change | 29,950 | none | A (sender) |
+
+Findings: declines are paid by the sender, so they don't draw on the vault. `eth_estimateGas` needs the sponsor's gas cap as `gas`, or the default ceiling is declined; the kit now passes it.
+
+### Budgets
+
+Reservation per call at 10 gwei: about 0.000535 PHRS for `run(1)` and 0.0015 PHRS for `run(0)`. Recommended: **A 0.02 PHRS** (about 13 revert probes) and **B 0.01 PHRS** (about 18 success calls), with top-ups on request. For 118 teams the total quota exposure is about 3.5 PHRS, far below the 410 PHRS lock.
 
 ```bash
 # Builder cohorts: A and B addresses (public). Re-running is safe: granted accounts are skipped.
@@ -87,7 +103,7 @@ For bring-your-own-wallet teams, collect A and B addresses with a signed message
 - **Top-up:** `topUp(batchId, accounts, addWei)`. Use a descriptive, unique `batchId` such as `keccak256("2026-12-12-cohort-17")`. Replaying a batch ID changes nothing.
 - **Abuse:** `revokeBudget(accounts)` sets budgets to zero. Revoked accounts can't be re-granted by accident.
 - **Emergency:** the operator or owner calls `setPaused(true)`. Only the owner can resume.
-- **Monitoring:** `./lab preflight` shows the locked balance, cap, and any pending exit. A declined transaction still costs the payer gas, so watch the balance for spam that names this sponsor as payer.
+- **Monitoring:** `./lab preflight` shows the locked balance, cap, and any pending exit. Declined transactions are paid by their senders (measured in the pilot), so only approved calls draw on the vault.
 
 ## 6. Retire and recover funds
 

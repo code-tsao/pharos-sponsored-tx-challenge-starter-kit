@@ -18,7 +18,7 @@ There are two kinds of payer. The node tells them apart by whether the payer acc
 | Contract (sponsor) | Opaque bytes for the policy, usually `0x` | The node builds a `PaymentContext` from the signed transaction and calls `willPay(ctx)` on the payer, before the target call |
 | EOA | 65 bytes `r ‖ s ‖ yParity` | Signature check: it must recover to the payer address |
 
-A sponsor that declines doesn't drop the transaction. A well-formed sponsored transaction is included, gets a receipt with `status = 0x0`, and consumes the sender's nonce. Preview before sending; see [Preview before sending](#preview-before-sending).
+A sponsor that declines doesn't drop the transaction. A well-formed sponsored transaction is included, gets a receipt with `status = 0x0`, consumes the sender's nonce, and **charges the sender** for the gas used up to the decline. A sender with no balance can't pay for a decline. Preview before sending; see [Preview before sending](#preview-before-sending).
 
 ## Pharos Atlantic reference
 
@@ -185,7 +185,8 @@ await provider.send('eth_sendRawTransaction', [raw]);
 
 Practical notes:
 
-- **Size `gasLimit` from an estimate.** Call `eth_estimateGas` with the `payer` and `payerData` fields so the estimate includes `willPay`, then add a buffer (for example ×1.2). Simple sponsored calls on Atlantic use roughly 60,000–80,000 gas.
+- **Size `gasLimit` from an estimate.** Call `eth_estimateGas` with the `payer` and `payerData` fields so the estimate includes `willPay`, then add a buffer (for example ×1.2). Simple sponsored calls on Atlantic use roughly 35,000–80,000 gas, depending on the sponsor.
+- **Pass `gas` when estimating against a sponsor that caps `gasLimit`.** Without it, the node estimates with a high default ceiling, the sponsor declines that context, and the estimate fails with `execution reverted`. Set `gas` to the sponsor's cap.
 - **Don't inflate `gasLimit`.** Quota sponsors reserve `gasLimit × maxFeePerGas` upfront, so an oversized limit burns quota even though unused gas is refunded.
 - **`willPay` runs on the transaction's gas,** within the chain's per-frame limit (at most 20,000,000). A `willPay` that runs out of gas looks like a decline on-chain; the sign is `gasUsed == gasLimit`, whereas a policy decline returns early and leaves gas unused.
 
@@ -206,7 +207,7 @@ After inclusion, **the sender's balance drops only by `value`**, and the payer's
 
 ## Preview before sending
 
-A decline still costs a nonce and gas, so ask first.
+A decline still costs the sender a nonce and gas, so ask first.
 
 **1. Will a contract payer approve?** Run `willPay` with `eth_call`, using the real sender as `from`, because `msg.sender` is the only identity `willPay` can trust. Build the context from the same fields you will sign:
 
@@ -303,6 +304,8 @@ ethers may replace the real reason with a placeholder such as "could not coalesc
 
 **B. Included with `status = 0x0`** (the nonce is used):
 
+When the sponsor declines, the sender pays the gas used. When the sponsor approved and the target reverted, the payer pays. Compare the sender's balance before and after to tell them apart; an approving quota sponsor's own event also remains in the receipt.
+
 - The contract payer's `willPay` returned false, reverted, or returned something other than ABI `true`.
 - `willPay` ran out of gas, so `gasUsed == gasLimit`.
 - The target call itself reverted (unrelated to sponsorship).
@@ -318,7 +321,7 @@ A decision only counts at execution. The pool also runs `willPay` at admission, 
 3. **`willPay` must be deterministic** for a given context and contract state. If it reads `block.number`, `block.timestamp`, or `blockhash`, or makes external calls, nodes may disagree and users get unexpected failed receipts.
 4. **During `willPay`, `msg.sender` is the sender, but the sender agreed only to gas sponsorship.** A sponsor that grants any other power based on `msg.sender` hands it to anyone who names it as payer, and is likely to be drained or broken.
 5. **`willPay` writes persist only when it returns canonical `true`.** False, revert, out-of-gas, or a malformed return rolls the whole frame back. A sponsor can't "charge, then decline."
-6. **Declines cost the user a nonce.** A sponsor that declines unpredictably burns its users' nonces along with its own funds.
+6. **Declines cost the user a nonce and gas.** A sponsor that declines unpredictably burns its users' nonces and balances.
 
 ## Choosing a sponsor
 
@@ -342,7 +345,7 @@ There is no on-chain certification or allowlist of payers. "Trusted" means revie
 - [ ] `maxGasPriceOf(payer)` covers the `max_fee_per_gas` you will sign.
 - [ ] `withdrawalOf(payer).amount == 0` (not exiting).
 - [ ] An `eth_call` of `willPay` from the real sender, with your real transaction fields, returns `true`.
-- [ ] Its decline rules are clear: when it declines, and that each decline costs you a nonce.
+- [ ] Its decline rules are clear: when it declines, and that each decline costs you a nonce and gas.
 
 The first four items decide whether it will fail you at random, the fifth whether others can break it, and the rest whether it can pay right now.
 
@@ -475,11 +478,11 @@ remainingBudget -= worst;
 
 The `willPay` frame runs and commits **before** the target call, so a target revert can't reach it:
 
-| Outcome | `willPay` writes | `willPay` events | Target state | Payer pays |
+| Outcome | `willPay` writes | `willPay` events | Target state | Who pays gas |
 | --- | --- | --- | --- | --- |
-| `willPay` declines | Rolled back | Dropped | Target not run | Gas up to the decline |
-| Approved, target succeeds | Kept | In receipt | Kept | Yes |
-| Approved, **target reverts** | **Kept** | **In receipt** | Rolled back | Yes |
+| `willPay` declines | Rolled back | Dropped | Target not run | **Sender** (gas used up to the decline) |
+| Approved, target succeeds | Kept | In receipt | Kept | Payer |
+| Approved, **target reverts** | **Kept** | **In receipt** | Rolled back | Payer |
 
 The third row is the important one: **when the target reverts, the receipt contains only `willPay`'s logs** (the target's own logs are dropped), the accounting change **still applies**, and the payer still pays `gas_used × effective_gas_price`. This is deliberate: the payer really did pay for this transaction, and erasing that change would hide it from anything reading the receipt.
 
