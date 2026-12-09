@@ -35,6 +35,7 @@ export function reconcileLedgerAccounting({ aRevertStep, aDirectWillPayStep, bCo
   const revertChargedToPayer =
     revertf?.type === '0x53' &&
     revertf?.statusRaw === 0 &&
+    revertf.sponsorApproved === true &&
     revertf?.senderDeltaWei === 0n &&
     BigInt(revertf?.actualGasFeeWei ?? 0n) > 0n;
 
@@ -98,7 +99,7 @@ async function runSponsored(rpc, config, wallet, payer, to, data, explicitGasLim
 async function runDirectSelfPaidWillPay(rpc, config, wallet, payer) {
   const iface = new ethers.Interface([`function ${WILLPAY_SIGNATURE} returns (bool)`]);
   const calldata = iface.encodeFunctionData('willPay', [
-    [BigInt(config.network.chainId), wallet.address, 0n, 0n, 100_000n, 1_000_000_000n, [[payer, 0n, '0x']], '0x'],
+    [BigInt(config.network.chainId), wallet.address, 0n, 100_000n, 1_000_000_000n, 0n, [[payer, 0n, '0x']], '0x'],
   ]);
   if (!broadcast) {
     return { previewOnly: true, sender: wallet.address, to: payer, selector: calldata.slice(0, 10) };

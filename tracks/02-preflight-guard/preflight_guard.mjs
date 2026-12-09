@@ -28,7 +28,7 @@ export class SponsoredPreflightGuard {
 
   /**
    * Runs 3 pre-broadcast checks before signing a 0x53 transaction:
-   *   1. Sender activation check (`nonce > 0`).
+   *   1. Check sender account existence from its confirmed nonce or balance.
    *   2. SponsorRegistry pool watermark check (`lockedBalanceOf(payer)`).
    *   3. Target execution simulation (`eth_call`) + tight +20% `eth_estimateGas` sizing
    *      to block business-layer reverts BEFORE they burn on-chain quota!
@@ -39,11 +39,11 @@ export class SponsoredPreflightGuard {
       this.rpc.call('eth_getTransactionCount', [senderWallet.address, 'pending']),
     ]);
 
-    if (BigInt(latestNonceHex) === 0n) {
+    if (BigInt(latestNonceHex) === 0n && BigInt(await this.rpc.call('eth_getBalance', [senderWallet.address, 'latest'])) === 0n) {
       return {
         approved: false,
         reason: 'SENDER_NOT_ACTIVATED',
-        remediation: 'Activate address once on-chain (`./lab activate --broadcast`) before sending 0x53 txs.',
+        remediation: 'Fund the sender from the Atlantic faucet to create the account.',
       };
     }
 
@@ -64,31 +64,6 @@ export class SponsoredPreflightGuard {
       };
     }
 
-    // Simulate target call first so reverting business calls NEVER get signed as 0x53!
-    try {
-      await this.rpc.call(
-        'eth_call',
-        [
-          {
-            from: senderWallet.address,
-            to: txRequest.to,
-            data: txRequest.data || '0x',
-            value: ethers.toQuantity(txRequest.value ?? 0n),
-            payer: txRequest.payer,
-            payerData: txRequest.payerData || '0x',
-          },
-          'latest',
-        ]
-      );
-    } catch (simErr) {
-      return {
-        approved: false,
-        reason: 'TARGET_REVERT_BLOCKED_PREFLIGHT',
-        savedQuotaBurn: true,
-        detail: String(simErr?.shortMessage || simErr?.message || simErr).slice(0, 240),
-      };
-    }
-
     // Tight +20% gas sizing so willPay doesn't over-deduct user quota
     const gasPlan = await sizeSponsoredGas(
       this.rpc,
@@ -103,11 +78,43 @@ export class SponsoredPreflightGuard {
       this.config
     );
 
+    if (gasPlan.estimationError) {
+      return { approved: false, reason: 'SPONSORED_ESTIMATE_FAILED' };
+    }
+
     if (gasPlan.gasLimit > this.maxAllowedGasLimit) {
       return {
         approved: false,
         reason: 'GAS_LIMIT_EXCEEDS_POLICY_CAP',
         computedGasLimit: gasPlan.gasLimit.toString(),
+      };
+    }
+
+    // Simulate the buffered gas limit and fee caps that the wallet will actually sign.
+    try {
+      await this.rpc.call(
+        'eth_call',
+        [
+          {
+            from: senderWallet.address,
+            to: txRequest.to,
+            data: txRequest.data || '0x',
+            value: ethers.toQuantity(txRequest.value ?? 0n),
+            gas: ethers.toQuantity(gasPlan.gasLimit),
+            maxFeePerGas: ethers.toQuantity(gasPlan.maxFeePerGas),
+            maxPriorityFeePerGas: ethers.toQuantity(gasPlan.maxPriorityFeePerGas),
+            payer: txRequest.payer,
+            payerData: txRequest.payerData || '0x',
+          },
+          'latest',
+        ]
+      );
+    } catch (simErr) {
+      return {
+        approved: false,
+        reason: 'SPONSORED_SIMULATION_FAILED',
+        savedQuotaBurn: true,
+        detail: String(simErr?.shortMessage || simErr?.message || simErr).slice(0, 240),
       };
     }
 

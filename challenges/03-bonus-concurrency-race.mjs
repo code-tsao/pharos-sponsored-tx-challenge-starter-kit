@@ -136,7 +136,8 @@ async function main() {
       })),
       verdict: {
         sponsoredSuccessCount,
-        atMostOneApproved: sponsoredSuccessCount <= 1,
+        atMostOneApproved: sponsoredSuccessCount === 1 &&
+          racers.some((r) => r.forensics.sponsorApproved === false),
       },
     };
 

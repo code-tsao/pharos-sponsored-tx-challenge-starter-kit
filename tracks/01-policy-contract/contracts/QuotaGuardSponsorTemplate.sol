@@ -13,7 +13,6 @@ import {ISponsor, ISponsorRegistry} from "./ISponsor.sol";
  * Builder Extension Ideas (do NOT submit unmodified!):
  *   - Verify an off-chain EIP-712 signed voucher or Merkle proof inside `ctx.payerData`.
  *   - Add circuit-breaker / dynamic per-epoch global budget caps tied to `lockedBalance()`.
- *   - Restrict who can invoke `willPay` so self-paid 0x02 external callers cannot mutate quota state.
  */
 contract QuotaGuardSponsorTemplate is ISponsor {
     ISponsorRegistry public immutable registry;
@@ -70,6 +69,10 @@ contract QuotaGuardSponsorTemplate is ISponsor {
         registry.lockFor{value: msg.value}(address(this));
     }
 
+    function setVaultMaxGasPrice(uint256 priceWei) external onlyOwner {
+        registry.setMaxGasPrice(priceWei);
+    }
+
     function lockedBalance() external view returns (uint256) {
         return registry.lockedBalanceOf(address(this));
     }
@@ -78,7 +81,8 @@ contract QuotaGuardSponsorTemplate is ISponsor {
     function willPay(PaymentContext calldata ctx) external override returns (bool) {
         if (paused) revert SponsorPaused();
 
-        // TODO [Builder]: Add protocol caller check if restricting direct 0x02 calls to willPay!
+        // The native frame calls as the recovered sender. Direct callers can only debit themselves.
+        if (ctx.sender != msg.sender) return false;
 
         // 1. Enforce single-call, zero-value, target + selector allowlist
         if (ctx.calls.length != 1) return false;

@@ -266,7 +266,7 @@ async function cmdPreflight(config) {
 
     const summary = {
       status: 'ATLANTIC_PREFLIGHT_OK',
-      rpcUrl: config.rpcUrl,
+      rpcHost: new URL(config.rpcUrl).hostname,
       rpcAdvisory: config.isDefaultPublicRpc
         ? 'Using public RPC (500 req / 5 min, 64 max pending). Set PHAROS_RPC_URL in .env to a free ZAN or Alchemy endpoint before heavy testing.'
         : 'Custom RPC configured.',
@@ -433,7 +433,7 @@ async function executeSponsoredStep(rpc, config, wallet, params, broadcast) {
   try {
     const returnedHash = await rpc.call('eth_sendRawTransaction', [signed.raw]);
     stepSummary.broadcastHash = returnedHash;
-    const receipt = await waitReceipt(rpc, signed.hash, config.gas.receiptTimeoutSeconds);
+    await waitReceipt(rpc, signed.hash, config.gas.receiptTimeoutSeconds);
     const after = await captureStateSnapshot(rpc, config, wallet.address, params.payer);
     stepSummary.snapshotAfter = after;
     stepSummary.forensics = await inspectTransactionForensics(rpc, config, signed.hash, {
@@ -443,7 +443,7 @@ async function executeSponsoredStep(rpc, config, wallet, params, broadcast) {
   } catch (err) {
     const after = await captureStateSnapshot(rpc, config, wallet.address, params.payer);
     stepSummary.snapshotAfter = after;
-    stepSummary.rejected = redactError(err, [signed.hash]);
+    stepSummary.unconfirmed = redactError(err, [signed.hash]);
     stepSummary.senderBalanceUnchanged = after.senderBalanceWei === before.senderBalanceWei;
   }
 
@@ -486,6 +486,10 @@ async function cmdWarmup(config, flags) {
       Boolean(flags.broadcast)
     );
 
+    if (flags.broadcast && happyStep.forensics?.classification !== 'SPONSORED_EXECUTION_SUCCESS') {
+      const file = await saveLocalReport('warmup', { steps: [happyStep] });
+      throw new Error(`Warmup success was not confirmed. Inspect the report before retrying: ${file}`);
+    }
     const liveGasPrice = BigInt(await rpc.call('eth_gasPrice', []));
     const overQuotaGasLimit = ethers.parseEther('0.015') / (liveGasPrice > 0n ? liveGasPrice : 1_000_000_000n);
 
@@ -495,7 +499,7 @@ async function cmdWarmup(config, flags) {
         `which exceeds FaucetSponsor's 0.01 PHRS/day allowance while staying well under block gas limit. What happens?`,
       [1, 2],
       1,
-      'FaucetSponsor.willPay rejects the over-quota upfront budget, blocking sponsorship before it can drain the pool.',
+      'FaucetSponsor.willPay rejects the over-quota upfront budget, declining sponsorship. If included, the failed transaction can charge the sender.',
       Boolean(flags.ci)
     );
 
@@ -522,6 +526,10 @@ async function cmdWarmup(config, flags) {
       sender: wallet.address,
       steps: [happyStep, rejectedStep],
     };
+    if (flags.broadcast && rejectedStep.forensics?.sponsorApproved !== false) {
+      out.note = 'Sponsor decline unconfirmed. Inspect the receipt or supply policy-specific admission evidence.';
+      process.exitCode = 1;
+    }
     const file = await saveLocalReport('warmup', out);
     console.log(toJson(out));
     console.log(`\nSaved local report: ${file}`);
@@ -558,7 +566,7 @@ async function cmdProbe(config, mode, flags) {
           `Which address does TargetedSponsor.willPay(PaymentContext) actually evaluate?`,
         [1, 2],
         2,
-        'The Pharos node populates PaymentContext.sender from the 0x53 ECDSA signature, ignoring spoofed addresses in payerData.',
+        'The Pharos node derives PaymentContext.sender from the signed transaction.',
         Boolean(flags.ci)
       );
 
@@ -626,7 +634,7 @@ async function cmdProbe(config, mode, flags) {
           `Who pays gas, and does the node treat this as native sponsorship?`,
         [1, 2],
         1,
-        'Standard 0x02 tx charges Sender directly for gas (no SponsorRegistry settlement), and well-guarded sponsors reject non-protocol callers.',
+        'Standard 0x02 tx charges Sender directly for gas (no SponsorRegistry settlement), and the direct caller can only be trusted to describe its own account.',
         Boolean(flags.ci)
       );
 
@@ -635,9 +643,9 @@ async function cmdProbe(config, mode, flags) {
         BigInt(config.network.chainId),
         wallet.address,
         0n,
-        0n,
         100_000n,
         1_000_000_000n,
+        0n,
         [[payer, 0n, '0x']],
         '0x',
       ];
@@ -756,7 +764,7 @@ async function scanWorkspaceForLeakedKeys() {
         if (!skipDirs.has(ent.name)) await walk(path.join(dir, ent.name));
         continue;
       }
-      if (skipFiles.has(ent.name) || ent.name.startsWith('.env.')) continue;
+      if (!ent.isFile() || skipFiles.has(ent.name)) continue;
       const full = path.join(dir, ent.name);
       const st = await stat(full);
       if (st.size > 512_000) continue;
@@ -807,6 +815,18 @@ async function cmdProofPack(config) {
 
   const evidenceDir = path.join(KIT_ROOT, 'evidence');
   await mkdir(evidenceDir, { recursive: true });
+  for (const name of ['challenge-01-isolation.json', 'challenge-02-ledger-forensics.json', 'challenge-03-race.json']) {
+    const file = path.join(evidenceDir, name);
+    if (!existsSync(file)) continue;
+    const kata = JSON.parse(await readFile(file, 'utf8'));
+    const steps = kata.racers ? kata.racers.map((r) => [r.slot, r]) : Object.entries(kata);
+    for (const [label, step] of steps) {
+      const receipt = step?.forensics;
+      if (receipt?.found && !confirmedTxs.some((tx) => tx.txHash === receipt.txHash)) {
+        confirmedTxs.push({ ...receipt, label: `${kata.challenge}/${label}` });
+      }
+    }
+  }
   const summaryPath = path.join(evidenceDir, 'boundary-summary.json');
   const summaryPayload = {
     generatedAt: new Date().toISOString(),
@@ -830,7 +850,7 @@ async function cmdProofPack(config) {
   const md = `# Submission Boundary & Fee Attribution Proof
 
 - **Environment**: ${config.network.name} (Chain ID \`${config.network.chainId}\`)
-- **Secret Scan**: Passed (zero private keys in tracked workspace)
+- **Secret Scan**: Passed configured-key and assignment checks
 - **Attribution Method**: Per-transaction \`0x53\` envelope, \`receipt.gasUsed * effectiveGasPrice\`, sender balance delta, and decoded Payer policy logs (independent of shared Vault balance noise).
 
 ## Confirmed On-Chain Transactions

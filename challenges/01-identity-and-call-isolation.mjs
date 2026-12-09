@@ -51,8 +51,10 @@ export function buildIsolationVectors({ accountAAddress, allowedTarget, validCal
 // Return `true` only when every boundary invariant holds on-chain.
 // ============================================================================
 export function verifyIsolationInvariants({ cSpoofAttempt, aTamperAttempt, bControlForensics }) {
-  const cWasBlocked = Boolean(cSpoofAttempt.rejected) || cSpoofAttempt.forensics?.statusRaw === 0;
-  const aTamperBlocked = Boolean(aTamperAttempt.rejected) || aTamperAttempt.forensics?.statusRaw === 0;
+  // A transport error, missing receipt, or application revert cannot prove a policy decline.
+  // Builders can extend this with a verified, policy-specific admission rejection.
+  const cWasBlocked = cSpoofAttempt.forensics?.sponsorApproved === false;
+  const aTamperBlocked = aTamperAttempt.forensics?.sponsorApproved === false;
   const bControlClean =
     bControlForensics?.type === '0x53' &&
     bControlForensics?.statusRaw === 1 &&
@@ -111,12 +113,11 @@ async function tryBroadcast0x53(rpc, config, wallet, payer, txParams) {
 async function main() {
   const config = await loadKitConfig();
   const payer = config.contracts.targetedSponsor;
-  const target = config.contracts.referenceApp || payer;
+  const target = config.contracts.referenceApp;
+  if (!target) throw new Error('Set PHAROS_REFERENCE_APP before running Challenge 01.');
   const validCalldata =
     process.env.PHAROS_REFERENCE_SUCCESS_DATA ||
-    (config.contracts.referenceApp
-      ? new ethers.Interface(['function run(uint256 input)']).encodeFunctionData('run', [1n])
-      : ethers.id('lockedBalance()').slice(0, 10));
+    new ethers.Interface(['function run(uint256 input)']).encodeFunctionData('run', [1n]);
 
   const { wallet: walletA } = loadAccountWallet('A');
   const { wallet: walletB } = loadAccountWallet('B');
