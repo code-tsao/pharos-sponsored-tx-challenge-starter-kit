@@ -90,8 +90,9 @@ Findings: declines are paid by the sender, so they don't draw on the vault. `eth
 Reservation per call at 10 gwei: about 0.000535 PHRS for `run(1)` and 0.0015 PHRS for `run(0)`. Recommended: **A 0.02 PHRS** (about 13 revert probes) and **B 0.01 PHRS** (about 18 success calls), with top-ups on request. For 118 teams the total quota exposure is about 3.5 PHRS, far below the 410 PHRS lock.
 
 ```bash
-# Builder cohorts: A and B addresses (public). Re-running is safe: granted accounts are skipped.
-ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file grant-ab.csv --budget-phrs 0.01 --broadcast
+# Builder cohorts: one file of A addresses, one of B addresses (public). Re-running is safe.
+ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file grant-a.csv --budget-phrs 0.02 --broadcast
+ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file grant-b.csv --budget-phrs 0.01 --broadcast
 # Check every A/B is granted and every C is still zero.
 node scripts/organizer/grant_budgets.mjs verify --file grant-ab.csv --zero-file c-addresses.csv
 ```
