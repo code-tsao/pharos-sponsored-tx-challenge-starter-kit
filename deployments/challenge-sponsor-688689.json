@@ -7,9 +7,9 @@
   "allowedSelector": "0xa444f5e9",
   "maxGasLimitPerTx": "300000",
   "paused": false,
-  "vaultLockedPhrs": "410.0",
+  "vaultLockedPros": "410.0",
   "vaultMaxGasPriceGwei": "20.0",
-  "vaultPendingExitPhrs": "0.0",
+  "vaultPendingExitPros": "0.0",
   "pilotAccounts": [
     "0x15F9EE19fd0F3aBD810A67D756EEe494989cB092",
     "0x20225d6fF72BD6d2759A88eAC365CEC1eaC9C4E4"

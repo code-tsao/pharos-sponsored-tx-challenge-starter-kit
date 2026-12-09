@@ -2,7 +2,7 @@
 /**
  * Organizer tool: grant ChallengeSponsor budgets in batches and verify them.
  *
- *   node scripts/organizer/grant_budgets.mjs grant  --file grants.csv --budget-phrs 0.01 [--batch 100] [--broadcast]
+ *   node scripts/organizer/grant_budgets.mjs grant  --file grants.csv --budget-pros 0.01 [--batch 100] [--broadcast]
  *   node scripts/organizer/grant_budgets.mjs verify --file grants.csv [--zero-file c-addresses.csv]
  *
  * The file holds public addresses only: one per line, or a CSV with an `address` column.
@@ -47,8 +47,16 @@ async function readAddresses(file) {
 
 async function readQuota(rpc, sponsor, account) {
   const call = async (fn) => {
-    const raw = await rpc.call('eth_call', [{ to: sponsor, data: challengeIface.encodeFunctionData(fn, [account]) }, 'latest']);
-    return challengeIface.decodeFunctionResult(fn, raw)[0];
+    // Retry with backoff: the public RPC allows about 500 requests per 5 minutes.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const raw = await rpc.call('eth_call', [{ to: sponsor, data: challengeIface.encodeFunctionData(fn, [account]) }, 'latest']);
+        return challengeIface.decodeFunctionResult(fn, raw)[0];
+      } catch (err) {
+        if (attempt >= 5) throw err;
+        await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
+      }
+    }
   };
   return { remainingWei: await call('remainingBudgetWei'), granted: await call('granted') };
 }
@@ -58,7 +66,7 @@ async function verify(rpc, sponsor, addresses, expectGranted) {
   for (const account of addresses) {
     const q = await readQuota(rpc, sponsor, account);
     const ok = expectGranted ? q.granted : !q.granted && q.remainingWei === 0n;
-    if (!ok) problems.push({ account, granted: q.granted, remainingPhrs: ethers.formatEther(q.remainingWei) });
+    if (!ok) problems.push({ account, granted: q.granted, remainingPros: ethers.formatEther(q.remainingWei) });
   }
   return problems;
 }
@@ -83,13 +91,13 @@ async function main() {
     }
     if (command !== 'grant') throw new Error('Command must be grant or verify.');
 
-    const budgetWei = ethers.parseEther(String(flags['budget-phrs'] ?? ''));
+    const budgetWei = ethers.parseEther(String(flags['budget-pros'] ?? ''));
     const batchSize = Number(flags.batch ?? 100);
     const iface = new ethers.Interface(GRANT_ABI);
     const batches = [];
     for (let i = 0; i < addresses.length; i += batchSize) batches.push(addresses.slice(i, i + batchSize));
 
-    const plan = { sponsor, accounts: addresses.length, budgetPhrs: ethers.formatEther(budgetWei), batches: batches.length, broadcast: Boolean(flags.broadcast) };
+    const plan = { sponsor, accounts: addresses.length, budgetPros: ethers.formatEther(budgetWei), batches: batches.length, broadcast: Boolean(flags.broadcast) };
     if (!flags.broadcast) {
       console.log(JSON.stringify({ ...plan, note: 'Dry run. Add --broadcast to send. Already-granted accounts are skipped on-chain.' }, null, 2));
       return;

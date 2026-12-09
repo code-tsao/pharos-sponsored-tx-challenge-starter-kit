@@ -44,7 +44,7 @@ export function buildIsolationVectors({ accountAAddress, allowedTarget, validCal
       [accountAAddress, 1n]
     ),
 
-    // Vector 2: Account A tampers with the call (e.g. non-zero PHRS transfer value = 1 wei,
+    // Vector 2: Account A tampers with the call (e.g. non-zero PROS transfer value = 1 wei,
     // or unauthorized target/selector, or excessive gasLimit). Customize or add vectors!
     tamperedTxByA: {
       to: allowedTarget,

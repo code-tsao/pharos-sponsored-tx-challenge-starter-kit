@@ -2,7 +2,7 @@
   "network": {
     "name": "Pharos Atlantic Testnet",
     "chainId": 688689,
-    "nativeSymbol": "PHRS",
+    "nativeSymbol": "PROS",
     "defaultRpcUrl": "https://atlantic.dplabs-internal.com",
     "explorerUrl": "https://atlantic.pharosscan.xyz",
     "publicRpcLimits": {

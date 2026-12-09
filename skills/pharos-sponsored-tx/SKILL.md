@@ -25,7 +25,7 @@ A sponsor that declines doesn't drop the transaction. A well-formed sponsored tr
 | Item | Value |
 | --- | --- |
 | Network version | Atlantic testnet v0.19.0 |
-| Chain ID / token | `688689` / `PHRS` |
+| Chain ID / token | `688689` / `PROS` |
 | Public RPC | `https://atlantic.dplabs-internal.com` (500 requests per 5 minutes, 64 pending per sender) |
 | Explorer | https://atlantic.pharosscan.xyz |
 | SponsorRegistry | `0x6971878d08a820dcd2ac83a879752788ade4f6c5` |
@@ -279,7 +279,7 @@ await (await registry.lock({ value: amount })).wait();
 water_level = max transactions per block × max gas limit per transaction × this payer's maxGasPrice
 ```
 
-A payer must be able to cover a full block of sponsored transactions at its own cap before **any** of its transactions are admitted. This lets execution skip per-transaction balance checks and keeps sponsored transactions parallel. **Raising `maxGasPrice` also raises the water level** and can push a payer below it. On Atlantic the live gas price is 10 gwei; a 10 gwei cap needs about 200 PHRS locked and a 20 gwei cap about 400 PHRS. Ask the chain team for the exact block parameters.
+A payer must be able to cover a full block of sponsored transactions at its own cap before **any** of its transactions are admitted. This lets execution skip per-transaction balance checks and keeps sponsored transactions parallel. **Raising `maxGasPrice` also raises the water level** and can push a payer below it. On Atlantic the live gas price is 10 gwei; a 10 gwei cap needs about 200 PROS locked and a 20 gwei cap about 400 PROS. Ask the chain team for the exact block parameters.
 
 Admission compares the transaction's `max_fee_per_gas` (the cap) against the payer's limit; execution charges the effective price. Because effective ≤ cap, **a transaction admitted on price is never reverted for price at execution.**
 

@@ -60,7 +60,7 @@ export class SponsoredPreflightGuard {
       return {
         approved: false,
         reason: 'SPONSOR_POOL_BELOW_WATERMARK',
-        poolBalancePhrs: ethers.formatEther(poolBalanceWei),
+        poolBalancePros: ethers.formatEther(poolBalanceWei),
       };
     }
 

@@ -6,8 +6,8 @@
  *   forge build
  *   node scripts/organizer/deploy_challenge_sponsor.mjs [--deployer 0x...]          # dry run / plan
  *   DEPLOYER_PRIVATE_KEY=... node scripts/organizer/deploy_challenge_sponsor.mjs --broadcast \
- *       [--lock-phrs 410] [--vault-cap-gwei 20] [--gas-cap 300000] [--operator 0x...] \
- *       [--pilot-file pilot.csv --pilot-budget-phrs 0.01] [--unpause] [--resume 0xSponsor]
+ *       [--lock-pros 410] [--vault-cap-gwei 20] [--gas-cap 300000] [--operator 0x...] \
+ *       [--pilot-file pilot.csv --pilot-budget-pros 0.01] [--unpause] [--resume 0xSponsor]
  *
  * Order: deploy (paused) -> set vault gas-price cap -> lock funds -> pilot grants -> unpause.
  * The key is read from DEPLOYER_PRIVATE_KEY and never written anywhere. Output lists public data only.
@@ -47,14 +47,14 @@ async function main() {
   const rpc = createAtlanticRpc(config);
   const provider = rpc.provider;
 
-  const lockWei = ethers.parseEther(String(flags['lock-phrs'] ?? '410'));
+  const lockWei = ethers.parseEther(String(flags['lock-pros'] ?? '410'));
   const vaultCapWei = ethers.parseUnits(String(flags['vault-cap-gwei'] ?? '20'), 'gwei');
   const gasCap = BigInt(flags['gas-cap'] ?? 300000);
   const registry = ethers.getAddress(config.contracts.sponsorRegistry);
   const target = ethers.getAddress(config.contracts.referenceApp);
   const selector = ethers.id('run(uint256)').slice(0, 10);
   const pilot = flags['pilot-file'] ? await readAddresses(flags['pilot-file']) : [];
-  const pilotBudgetWei = ethers.parseEther(String(flags['pilot-budget-phrs'] ?? '0.01'));
+  const pilotBudgetWei = ethers.parseEther(String(flags['pilot-budget-pros'] ?? '0.01'));
 
   const artifactPath = path.join(KIT_ROOT, 'out', 'ChallengeSponsor.sol', 'ChallengeSponsor.json');
   const artifact = JSON.parse(await readFile(artifactPath, 'utf8').catch(() => {
@@ -82,18 +82,18 @@ async function main() {
     if (gasCap < BigInt(config.gas.fallbackGasLimit)) problems.push(`Gas cap ${gasCap} is below the kit's fallbackGasLimit ${config.gas.fallbackGasLimit}.`);
     const gasMargin = ethers.parseEther('0.5');
     if (balance !== null && !flags.resume && balance < lockWei + gasMargin) {
-      problems.push(`Deployer holds ${ethers.formatEther(balance)} PHRS; needs at least ${ethers.formatEther(lockWei + gasMargin)} (lock + 0.5 gas margin).`);
+      problems.push(`Deployer holds ${ethers.formatEther(balance)} PROS; needs at least ${ethers.formatEther(lockWei + gasMargin)} (lock + 0.5 gas margin).`);
     }
 
     const plan = {
       network: { chainId: config.network.chainId, rpcHost: new URL(config.rpcUrl).hostname, gasPriceGwei: ethers.formatUnits(gasPrice, 'gwei') },
       deployer,
-      deployerBalancePhrs: balance !== null ? ethers.formatEther(balance) : 'unknown (pass --deployer or set DEPLOYER_PRIVATE_KEY)',
+      deployerBalancePros: balance !== null ? ethers.formatEther(balance) : 'unknown (pass --deployer or set DEPLOYER_PRIVATE_KEY)',
       constructorArgs: { registry, target, selector, maxGasLimitPerTx: gasCap.toString(), operator },
       vaultCapGwei: ethers.formatUnits(vaultCapWei, 'gwei'),
-      lockPhrs: ethers.formatEther(lockWei),
+      lockPros: ethers.formatEther(lockWei),
       pilotAccounts: pilot,
-      pilotBudgetPhrs: ethers.formatEther(pilotBudgetWei),
+      pilotBudgetPros: ethers.formatEther(pilotBudgetWei),
       unpause: Boolean(flags.unpause),
       resume: flags.resume ?? null,
       problems,
@@ -166,9 +166,9 @@ async function main() {
       allowedSelector: await c.allowedSelector(),
       maxGasLimitPerTx: (await c.maxGasLimitPerTx()).toString(),
       paused: await c.paused(),
-      vaultLockedPhrs: ethers.formatEther(lockedAfter),
+      vaultLockedPros: ethers.formatEther(lockedAfter),
       vaultMaxGasPriceGwei: ethers.formatUnits(capAfter, 'gwei'),
-      vaultPendingExitPhrs: ethers.formatEther(pendingExit),
+      vaultPendingExitPros: ethers.formatEther(pendingExit),
       pilotAccounts: pilot,
       steps,
       recordedAt: new Date().toISOString(),

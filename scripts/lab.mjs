@@ -280,9 +280,9 @@ async function cmdPreflight(config) {
       gasPriceGwei: ethers.formatUnits(BigInt(gasPriceHex), 'gwei'),
       contracts: contractChecks,
       liveSponsorPools: {
-        faucetSponsorLockedPhrs: ethers.formatEther(BigInt(faucetPoolRaw)),
-        targetedSponsorLockedPhrs: ethers.formatEther(BigInt(targetedPoolRaw)),
-        faucetDefaultAllowancePhrs: ethers.formatEther(defaultQuotaWei),
+        faucetSponsorLockedPros: ethers.formatEther(BigInt(faucetPoolRaw)),
+        targetedSponsorLockedPros: ethers.formatEther(BigInt(targetedPoolRaw)),
+        faucetDefaultAllowancePros: ethers.formatEther(defaultQuotaWei),
         faucetWindowSeconds: Number(BigInt(periodSecRaw)),
         faucetCurrentEpoch: Number(BigInt(curPeriodRaw)),
       },
@@ -346,7 +346,7 @@ async function readChallengeSponsorStatus(rpc, config, networkGasPrice, accountS
         slot: snap.slot,
         address: snap.sender,
         granted: snap.challengeQuota.granted ?? null,
-        remainingPhrs: snap.challengeQuota.remainingPhrs ?? null,
+        remainingPros: snap.challengeQuota.remainingPros ?? null,
         revertCallsAffordable:
           snap.challengeQuota.remainingWei !== undefined && reservePerRevertCall > 0n
             ? snap.challengeQuota.remainingWei / reservePerRevertCall
@@ -359,11 +359,11 @@ async function readChallengeSponsorStatus(rpc, config, networkGasPrice, accountS
       allowedTarget: target,
       allowedSelector: selector,
       maxGasLimitPerTx: gasCap,
-      vaultLockedPhrs: ethers.formatEther(vault.lockedWei),
+      vaultLockedPros: ethers.formatEther(vault.lockedWei),
       vaultMaxGasPriceGwei: ethers.formatUnits(vault.maxGasPriceWei, 'gwei'),
-      vaultPendingExitPhrs: ethers.formatEther(vault.pendingExitWei),
+      vaultPendingExitPros: ethers.formatEther(vault.pendingExitWei),
       kitMaxFeePerGasGwei: ethers.formatUnits(kitMaxFee, 'gwei'),
-      reservePerRevertCallPhrs: ethers.formatEther(reservePerRevertCall),
+      reservePerRevertCallPros: ethers.formatEther(reservePerRevertCall),
       accounts,
       warnings,
     };
@@ -390,7 +390,7 @@ async function cmdActivate(config, flags) {
           slot,
           address: wallet.address,
           latestNonce: snapBefore.latestNonce,
-          balancePhrs: snapBefore.senderBalancePhrs,
+          balancePros: snapBefore.senderBalancePros,
           note: 'Address already has on-chain history (nonce > 0). Ready for 0x53 gasless transactions.',
         })
       );
@@ -403,7 +403,7 @@ async function cmdActivate(config, flags) {
 
     if (snapBefore.senderBalanceWei < activationFeeWei) {
       throw new Error(
-        `Address ${wallet.address} has ${snapBefore.senderBalancePhrs} PHRS (nonce=0), which is below the 1-time activation fee (~${ethers.formatEther(activationFeeWei)} PHRS). Claim once from the Atlantic faucet, then rerun ./lab activate.`
+        `Address ${wallet.address} has ${snapBefore.senderBalancePros} PROS (nonce=0), which is below the 1-time activation fee (~${ethers.formatEther(activationFeeWei)} PROS). Claim once from the Atlantic faucet, then rerun ./lab activate.`
       );
     }
 
@@ -413,8 +413,8 @@ async function cmdActivate(config, flags) {
           status: 'ACTIVATION_PREVIEW',
           slot,
           address: wallet.address,
-          currentBalancePhrs: snapBefore.senderBalancePhrs,
-          estimatedOneTimeFeePhrs: ethers.formatEther(activationFeeWei),
+          currentBalancePros: snapBefore.senderBalancePros,
+          estimatedOneTimeFeePros: ethers.formatEther(activationFeeWei),
           framing: 'Activate once, run gasless after (0x53 preserves msg.sender with 0 sender gas afterwards).',
           nextStep: `Rerun with --broadcast: ./lab activate --account ${slot} --broadcast`,
         })
@@ -440,7 +440,7 @@ async function cmdActivate(config, flags) {
       txHash: txResp.hash,
       explorerUrl: `${config.network.explorerUrl}/tx/${txResp.hash}`,
       nonceAfter: snapAfter.latestNonce,
-      balanceAfterPhrs: snapAfter.senderBalancePhrs,
+      balanceAfterPros: snapAfter.senderBalancePros,
     };
     const file = await saveLocalReport('activate', out);
     console.log(toJson(out));
@@ -473,11 +473,11 @@ async function cmdWarmup(config, flags) {
     console.log(`=== Pharos Atlantic Step 1 Warmup (Account [${slot}]: ${wallet.address}) ===`);
     await askPrediction(
       `[Warmup 1/2 — Valid 0x53 Sponsored Call via FaucetSponsor]\n` +
-        `If gasLimit (+20% buffer) reserves 0.00012 PHRS upfront, while actual execution uses 48,000 gas (0.000048 PHRS),\n` +
+        `If gasLimit (+20% buffer) reserves 0.00012 PROS upfront, while actual execution uses 48,000 gas (0.000048 PROS),\n` +
         `how are Sender balance, FaucetSponsor daily quota, and SponsorRegistry pool debited?`,
       [1, 2, 3],
       2,
-      'Sender pays 0 PHRS; FaucetSponsor.willPay deducts upfront gasLimit*maxFee from your daily quota, while SponsorRegistry settles actual gasUsed*effectiveGasPrice.',
+      'Sender pays 0 PROS; FaucetSponsor.willPay deducts upfront gasLimit*maxFee from your daily quota, while SponsorRegistry settles actual gasUsed*effectiveGasPrice.',
       Boolean(flags.ci)
     );
 
@@ -505,8 +505,8 @@ async function cmdWarmup(config, flags) {
 
     await askPrediction(
       `[Warmup 2/2 — Intentional Sponsor Rejection]\n` +
-        `Next we craft a 0x53 tx requesting gasLimit = ${overQuotaGasLimit} (~0.015 PHRS upfront),\n` +
-        `which exceeds FaucetSponsor's 0.01 PHRS/day allowance while staying well under block gas limit. What happens?`,
+        `Next we craft a 0x53 tx requesting gasLimit = ${overQuotaGasLimit} (~0.015 PROS upfront),\n` +
+        `which exceeds FaucetSponsor's 0.01 PROS/day allowance while staying well under block gas limit. What happens?`,
       [1, 2],
       1,
       'FaucetSponsor.willPay rejects the over-quota upfront budget, declining sponsorship. If included, the failed transaction can charge the sender.',
@@ -858,7 +858,7 @@ async function cmdProofPack(config) {
       ? confirmedTxs
           .map(
             (t) =>
-              `| \`${t.label}\` | \`${t.type}\` | ${t.status} | \`${t.sender.slice(0, 10)}...\` | \`${t.actualGasFeePhrs} PHRS\` | ${t.feeBearer} | [${t.txHash.slice(0, 12)}...](${t.explorerUrl}) |`
+              `| \`${t.label}\` | \`${t.type}\` | ${t.status} | \`${t.sender.slice(0, 10)}...\` | \`${t.actualGasFeePros} PROS\` | ${t.feeBearer} | [${t.txHash.slice(0, 12)}...](${t.explorerUrl}) |`
           )
           .join('\n')
       : '| *(Run challenges with `--broadcast` first)* | - | - | - | - | - | - |';

@@ -37,7 +37,7 @@ cast send $SPONSOR "fundAndLock()" --value <amount>ether ...
 ```
 
 - The live gas price is 10 gwei. A 10 gwei cap leaves no headroom, so the kit could sign a `maxFeePerGas` above the cap and be rejected with `TX_SPONSOR_GASPRICE_TOO_HIGH`.
-- The water level scales with the cap: about 200 PHRS at 10 gwei, about 400 PHRS at 20 gwei. Confirm the exact block parameters with the chain team before funding, and lock a buffer for fees above the floor.
+- The water level scales with the cap: about 200 PROS at 10 gwei, about 400 PROS at 20 gwei. Confirm the exact block parameters with the chain team before funding, and lock a buffer for fees above the floor.
 - Funds are recoverable after the event (section 6).
 
 ## 3. Pilot with one reviewer trio
@@ -46,8 +46,8 @@ Grant the reviewer A and B, leave C ungranted, and unpause:
 
 ```bash
 printf 'address\n<reviewer A>\n<reviewer B>\n' > pilot.csv
-node scripts/organizer/grant_budgets.mjs grant --file pilot.csv --budget-phrs 0.01            # dry run
-ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file pilot.csv --budget-phrs 0.01 --broadcast
+node scripts/organizer/grant_budgets.mjs grant --file pilot.csv --budget-pros 0.01            # dry run
+ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file pilot.csv --budget-pros 0.01 --broadcast
 cast send $SPONSOR "setPaused(bool)" false ...
 ```
 
@@ -77,22 +77,24 @@ ChallengeSponsor `0xfa219F1493D5ee63cEbC266327E40F0A299D431B` (record: [deployme
 
 | Step | Result | Gas used | Reserved from budget | Fee paid by |
 | --- | --- | --- | --- | --- |
-| B `run(1)` | Success, `0x1` | 34,266 | 0.000535 PHRS (estimate 44,564 × 1.2) | Sponsor |
+| B `run(1)` | Success, `0x1` | 34,266 | 0.000535 PROS (estimate 44,564 × 1.2) | Sponsor |
 | C `run(1)`, zero quota | Declined, included with `0x0` | 29,120 | none | **C (sender)** |
 | A tamper (`value = 1`) | Declined, included with `0x0` | 27,399 | none | A (sender) |
-| A `run(0)` | Approved, target reverted, `0x0` | 34,233 | 0.0015 PHRS (150k fallback); `QuotaReserved` kept in receipt | Sponsor |
+| A `run(0)` | Approved, target reverted, `0x0` | 34,233 | 0.0015 PROS (150k fallback); `QuotaReserved` kept in receipt | Sponsor |
 | A direct `willPay` (0x02) | Self-paid, no budget change | 29,950 | none | A (sender) |
 
 Findings: declines are paid by the sender, so they don't draw on the vault. `eth_estimateGas` needs the sponsor's gas cap as `gas`, or the default ceiling is declined; the kit now passes it.
 
 ### Budgets
 
-Reservation per call at 10 gwei: about 0.000535 PHRS for `run(1)` and 0.0015 PHRS for `run(0)`. Recommended: **A 0.02 PHRS** (about 13 revert probes) and **B 0.01 PHRS** (about 18 success calls), with top-ups on request. For 118 teams the total quota exposure is about 3.5 PHRS, far below the 410 PHRS lock.
+Reservation per call at 10 gwei: about 0.000535 PROS for `run(1)` and 0.0015 PROS for `run(0)`. Recommended: **A 0.02 PROS** (about 13 revert probes) and **B 0.01 PROS** (about 18 success calls), with top-ups on request. For 118 teams the total quota exposure is about 3.5 PROS, far below the 410 PROS lock.
+
+**Enrolled Dec 9, 2026:** 98 builder cohorts. A wallets at 0.02 PROS (tx `0xeea2e0d5d39c73c45732b5eed68351055643c0974d8eb53b7fa564f7e83b4982`), B wallets at 0.01 PROS (tx `0x41972a02d24e63ab6d28e0b129ec27406f79f5b8cf271848af4031aae45a6ba5`). Reviewer cohorts 31 and 32 hold 0.01 PROS each from the pilot; the other reviewer cohorts are not granted.
 
 ```bash
 # Builder cohorts: one file of A addresses, one of B addresses (public). Re-running is safe.
-ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file grant-a.csv --budget-phrs 0.02 --broadcast
-ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file grant-b.csv --budget-phrs 0.01 --broadcast
+ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file grant-a.csv --budget-pros 0.02 --broadcast
+ORGANIZER_PRIVATE_KEY=... node scripts/organizer/grant_budgets.mjs grant --file grant-b.csv --budget-pros 0.01 --broadcast
 # Check every A/B is granted and every C is still zero.
 node scripts/organizer/grant_budgets.mjs verify --file grant-ab.csv --zero-file c-addresses.csv
 ```

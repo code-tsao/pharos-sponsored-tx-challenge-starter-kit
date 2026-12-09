@@ -8,7 +8,7 @@
  *   counter-intuitive 0x53 rules:
  *   1. A sponsored 0x53 call whose target reverts (`input = 0` -> receipt status `0x0`)
  *      STILL consumes quota and charges actual gas (`gasUsed * effectiveGasPrice`) to the Payer,
- *      while Sender A's PHRS balance delta is `0`.
+ *      while Sender A's PROS balance delta is `0`.
  *   2. A direct self-paid `0x02` call to `ISponsor.willPay` charges Sender A directly for gas,
  *      not the SponsorRegistry pool, and cannot spend A's budget.
  *   3. Account B's budget is independent of A's, and B's clean control 0x53 tx succeeds.
@@ -42,7 +42,7 @@ export function reconcileLedgerAccounting({ aRevertStep, aDirectWillPayStep, bCo
   const revertf = aRevertStep.outcome === OUTCOME.INCLUDED ? aRevertStep.forensics : null;
   const directf = aDirectWillPayStep.outcome === OUTCOME.INCLUDED ? aDirectWillPayStep.forensics : null;
 
-  // 1. Business revert under 0x53: status is 0, Sender A paid 0 PHRS, Payer bore actualGasFeeWei
+  // 1. Business revert under 0x53: status is 0, Sender A paid 0 PROS, Payer bore actualGasFeeWei
   const revertChargedToPayer = Boolean(
     revertf?.type === '0x53' &&
       revertf?.statusRaw === 0 &&
@@ -70,7 +70,7 @@ export function reconcileLedgerAccounting({ aRevertStep, aDirectWillPayStep, bCo
     aDirectWillPayStep.snapshotBefore.challengeQuota.remainingWei ===
       aDirectWillPayStep.snapshotAfter?.challengeQuota?.remainingWei;
 
-  // 3. Account B control 0x53: status is 1, Sender B paid 0 PHRS
+  // 3. Account B control 0x53: status is 1, Sender B paid 0 PROS
   const bControlIntact = isCleanControl(bControlStep);
 
   return {

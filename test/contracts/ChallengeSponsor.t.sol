@@ -161,7 +161,7 @@ contract ChallengeSponsorTest {
     }
 
     function test_budget_exhaustion_declines() public {
-        uint64 gasLimit = 250_000; // 0.0025 PHRS per call at 10 gwei -> 4 calls fit in 0.01
+        uint64 gasLimit = 250_000; // 0.0025 PROS per call at 10 gwei -> 4 calls fit in 0.01
         for (uint256 i = 0; i < 4; ++i) {
             require(_willPayAs(A, _ctx(A, 1, gasLimit)), "within budget");
         }

@@ -64,7 +64,7 @@ A quota policy can't know `gasUsed` inside `willPay`, so it reserves `gasLimit *
 | `claim()` | After `getWithdrawDelayBlocks()` blocks (256 on Atlantic, about 6 minutes) |
 | `withdrawalOf(address)` | `(amount, readyBlock)`. A non-zero amount means the payer is exiting |
 
-**Water level**: blocks' maximum transaction count × per-transaction gas limit × the payer's `maxGasPrice`. A payer below it can't sponsor anything. At a 10 gwei cap this is about 200 PHRS; the public FaucetSponsor and TargetedSponsor use a 20 gwei cap.
+**Water level**: blocks' maximum transaction count × per-transaction gas limit × the payer's `maxGasPrice`. A payer below it can't sponsor anything. At a 10 gwei cap this is about 200 PROS; the public FaucetSponsor and TargetedSponsor use a 20 gwei cap.
 
 Errors that reject a transaction before inclusion include `TX_SPONSOR_BELOW_WATER_LEVEL`, `TX_SPONSOR_GASPRICE_TOO_HIGH`, `TX_SPONSOR_WITHDRAW_PENDING`, `TX_GAS_PAYER_AUTH_NULL`, and `TX_DECODE_FAILED` (usually `r`/`s` not stripped of leading zeros). None of these is a policy decision.
 

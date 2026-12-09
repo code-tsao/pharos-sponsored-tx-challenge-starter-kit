@@ -35,7 +35,7 @@ export async function runGaslessAgentAction({ rpc, config, agentWallet, payer, t
       stage: 'READY_FOR_GASLESS_EXECUTION',
       agent: agentWallet.address,
       txHash: check.signed.hash,
-      upfrontReservePhrs: check.gasPlan.upfrontReservePhrs,
+      upfrontReservePros: check.gasPlan.upfrontReservePros,
     };
   }
 

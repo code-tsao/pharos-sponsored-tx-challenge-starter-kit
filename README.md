@@ -17,7 +17,7 @@ Turnkey CLI, `0x53` RLP encoder, receipt forensics engine, and challenge katas f
 
 | Item | Value |
 | :--- | :--- |
-| **Chain ID / Token** | `688689` / `PHRS` |
+| **Chain ID / Token** | `688689` / `PROS` |
 | **Explorer** | [https://atlantic.pharosscan.xyz/](https://atlantic.pharosscan.xyz/) |
 | **Public RPC** | `https://atlantic.dplabs-internal.com` (`500 req / 5 min`, max `64` pending/sender — **configure a free ZAN or Alchemy URL in `.env` first!**) |
 | **`FaucetSponsor` (Step 1 Warmup)** | `0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356` (Proxy) |
@@ -98,7 +98,7 @@ Add `--fresh-control` to a kata to send a new B control instead of reusing the s
 ## Sponsoring your own contracts
 
 - **Gasless apps (Track 3):** to have TargetedSponsor sponsor your own app contract, submit its address through the allowlist request in the Step 2 guide. **Verify the source on [pharosscan](https://atlantic.pharosscan.xyz/) first**; unverified contracts are not reviewed. Requests are reviewed for malicious or gas-burning code and added in batches about every 12 hours. TargetedSponsor sponsors every sender that calls your contract, so put your own limits in the app.
-- **Your own sponsor policy (Track 1):** a self-deployed sponsor needs a locked registry balance above the water level, roughly 200 PHRS at a 10 gwei cap. To request funding, apply to the organizer with your public source repository. The organizer and reviewers check the code before funding. Until then, test your policy locally and meet the on-chain requirement against ChallengeSponsor.
+- **Your own sponsor policy (Track 1):** a self-deployed sponsor needs a locked registry balance above the water level, roughly 200 PROS at a 10 gwei cap. To request funding, apply to the organizer with your public source repository. The organizer and reviewers check the code before funding. Until then, test your policy locally and meet the on-chain requirement against ChallengeSponsor.
 
 See [docs/SPONSOR_POLICY_NOTES.md](docs/SPONSOR_POLICY_NOTES.md) for the rules a `willPay` policy should follow on Atlantic.
 
