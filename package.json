@@ -21,7 +21,8 @@
     "proof:pack": "node scripts/lab.mjs proof-pack",
     "challenge:01": "node challenges/01-identity-and-call-isolation.mjs",
     "challenge:02": "node challenges/02-revert-and-ledger-forensics.mjs",
-    "challenge:03": "node challenges/03-bonus-concurrency-race.mjs"
+    "challenge:03": "node challenges/03-bonus-concurrency-race.mjs",
+    "test:contracts": "forge test"
   },
   "dependencies": {
     "ethers": "6.17.0"

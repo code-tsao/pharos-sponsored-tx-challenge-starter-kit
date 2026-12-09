@@ -22,7 +22,8 @@ import {
   redactError,
 } from '../lib/env_and_rpc.mjs';
 import { sizeSponsoredGas } from '../lib/gas_sizer.mjs';
-import { captureStateSnapshot, inspectTransactionForensics } from '../lib/forensics.mjs';
+import { captureStateSnapshot, challengeIface, inspectTransactionForensics } from '../lib/forensics.mjs';
+import { requireChallengeSponsor, submitSponsoredStep } from '../lib/sponsored_step.mjs';
 
 const HELP = `Pharos Atlantic Sponsored TX Challenge Starter Kit CLI
 
@@ -33,9 +34,9 @@ Usage:
                                                "Activate once, run gasless after" check + 1-time self-tx activation
   ./lab warmup [--account warmup] [--broadcast] [--ci]
                                                Step 1 guided warmup: 1 valid 0x53 tx + 1 rejected tx w/ predictions
-  ./lab probe <revert|spoof|direct-willpay> [--account A|C] [--broadcast] [--ci]
-                                               Interactive "Broken EVM Assumption" probes on TargetedSponsor
-  ./lab send --payer faucet|targeted|0x... [--account A|B|C|warmup] [--to 0x...] [--data 0x...]
+  ./lab probe <revert|spoof|direct-willpay> [--account A|C] [--payer challenge|0x...] [--broadcast] [--ci]
+                                               Interactive "Broken EVM Assumption" probes (default payer: ChallengeSponsor)
+  ./lab send --payer faucet|targeted|challenge|race|0x... [--account A|B|C|warmup] [--to 0x...] [--data 0x...]
              [--value 0] [--payer-data 0x] [--gas-limit N] [--broadcast]
                                                Preview or broadcast a custom 0x53 sponsored transaction
   ./lab inspect <txHash>                       3-layer Envelope / willPay Log / Settlement forensics for any tx
@@ -116,6 +117,7 @@ async function waitReceipt(rpc, txHash, timeoutSeconds = 90) {
 function resolvePayerAddress(config, payerFlag) {
   if (!payerFlag || payerFlag === 'faucet') return config.contracts.faucetSponsor;
   if (payerFlag === 'targeted') return config.contracts.targetedSponsor;
+  if (payerFlag === 'challenge') return requireChallengeSponsor(config);
   if (payerFlag === 'race') {
     if (!config.contracts.racePoolSponsor) {
       throw new Error('PHAROS_RACE_POOL_SPONSOR is not configured in .env or config.atlantic.json');
@@ -257,12 +259,15 @@ async function cmdPreflight(config) {
     const configuredAccounts = listConfiguredAccounts();
     const accountSnapshots = [];
     for (const acc of configuredAccounts) {
-      const payer = acc.slot === 'WARMUP' ? config.contracts.faucetSponsor : config.contracts.targetedSponsor;
+      const payer =
+        acc.slot === 'WARMUP' ? config.contracts.faucetSponsor : config.contracts.challengeSponsor || null;
       accountSnapshots.push({
         slot: acc.slot,
         ...(await captureStateSnapshot(rpc, config, acc.address, payer)),
       });
     }
+
+    const challengeSponsor = await readChallengeSponsorStatus(rpc, config, BigInt(gasPriceHex), accountSnapshots);
 
     const summary = {
       status: 'ATLANTIC_PREFLIGHT_OK',
@@ -275,12 +280,13 @@ async function cmdPreflight(config) {
       gasPriceGwei: ethers.formatUnits(BigInt(gasPriceHex), 'gwei'),
       contracts: contractChecks,
       liveSponsorPools: {
-        faucetSponsorLockedPhrs: ethers.formatEther(BigInt(faucetPoolRaw)),
-        targetedSponsorLockedPhrs: ethers.formatEther(BigInt(targetedPoolRaw)),
-        faucetDefaultAllowancePhrs: ethers.formatEther(defaultQuotaWei),
+        faucetSponsorLockedPros: ethers.formatEther(BigInt(faucetPoolRaw)),
+        targetedSponsorLockedPros: ethers.formatEther(BigInt(targetedPoolRaw)),
+        faucetDefaultAllowancePros: ethers.formatEther(defaultQuotaWei),
         faucetWindowSeconds: Number(BigInt(periodSecRaw)),
         faucetCurrentEpoch: Number(BigInt(curPeriodRaw)),
       },
+      challengeSponsor,
       configuredAccounts:
         accountSnapshots.length > 0
           ? accountSnapshots
@@ -292,6 +298,82 @@ async function cmdPreflight(config) {
     console.log(`\nSaved local report: ${file}`);
   } finally {
     rpc.destroy();
+  }
+}
+
+async function readChallengeSponsorStatus(rpc, config, networkGasPrice, accountSnapshots) {
+  const address = config.contracts.challengeSponsor;
+  if (!address) {
+    return {
+      configured: false,
+      note: 'Published with the Step 2 guide. The A/B/C quota exercises need it and never fall back to TargetedSponsor.',
+    };
+  }
+  const read = async (fn, args = []) => {
+    const raw = await rpc.call('eth_call', [
+      { to: address, data: challengeIface.encodeFunctionData(fn, args) },
+      'latest',
+    ]);
+    return challengeIface.decodeFunctionResult(fn, raw);
+  };
+  try {
+    const [[paused], [target], [selector], [gasCap], vault] = await Promise.all([
+      read('paused'),
+      read('allowedTarget'),
+      read('allowedSelector'),
+      read('maxGasLimitPerTx'),
+      read('vaultStatus'),
+    ]);
+    const configuredMaxFee = ethers.parseUnits(String(config.gas.defaultMaxFeeGwei), 'gwei');
+    const kitMaxFee = configuredMaxFee > networkGasPrice ? configuredMaxFee : networkGasPrice;
+    const revertGasLimit = BigInt(config.gas.fallbackGasLimit);
+    const reservePerRevertCall = revertGasLimit * kitMaxFee;
+    const warnings = [];
+    if (paused) warnings.push('ChallengeSponsor is paused. Wait for the organizer before broadcasting.');
+    if (vault.pendingExitWei > 0n) warnings.push('ChallengeSponsor vault exit is pending. It no longer sponsors transactions.');
+    if (vault.maxGasPriceWei < kitMaxFee) {
+      warnings.push(`The kit would sign maxFeePerGas ${ethers.formatUnits(kitMaxFee, 'gwei')} gwei, above the vault cap of ${ethers.formatUnits(vault.maxGasPriceWei, 'gwei')} gwei. The RPC will reject it.`);
+    }
+    if (revertGasLimit > gasCap) {
+      warnings.push(`fallbackGasLimit ${revertGasLimit} exceeds the sponsor's per-transaction cap ${gasCap}. Lower it for the run(0) exercise.`);
+    }
+    if (config.contracts.referenceApp && target.toLowerCase() !== config.contracts.referenceApp.toLowerCase()) {
+      warnings.push(`ChallengeSponsor targets ${target}, but PHAROS_REFERENCE_APP is ${config.contracts.referenceApp}.`);
+    }
+    const accounts = accountSnapshots
+      .filter((snap) => snap.challengeQuota)
+      .map((snap) => ({
+        slot: snap.slot,
+        address: snap.sender,
+        granted: snap.challengeQuota.granted ?? null,
+        remainingPros: snap.challengeQuota.remainingPros ?? null,
+        revertCallsAffordable:
+          snap.challengeQuota.remainingWei !== undefined && reservePerRevertCall > 0n
+            ? snap.challengeQuota.remainingWei / reservePerRevertCall
+            : null,
+      }));
+    return {
+      configured: true,
+      address: ethers.getAddress(address),
+      paused,
+      allowedTarget: target,
+      allowedSelector: selector,
+      maxGasLimitPerTx: gasCap,
+      vaultLockedPros: ethers.formatEther(vault.lockedWei),
+      vaultMaxGasPriceGwei: ethers.formatUnits(vault.maxGasPriceWei, 'gwei'),
+      vaultPendingExitPros: ethers.formatEther(vault.pendingExitWei),
+      kitMaxFeePerGasGwei: ethers.formatUnits(kitMaxFee, 'gwei'),
+      reservePerRevertCallPros: ethers.formatEther(reservePerRevertCall),
+      accounts,
+      warnings,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      address,
+      error: redactError(err),
+      note: 'Could not read ChallengeSponsor. Check PHAROS_CHALLENGE_SPONSOR against the Step 2 guide and retry with a dedicated RPC.',
+    };
   }
 }
 
@@ -308,7 +390,7 @@ async function cmdActivate(config, flags) {
           slot,
           address: wallet.address,
           latestNonce: snapBefore.latestNonce,
-          balancePhrs: snapBefore.senderBalancePhrs,
+          balancePros: snapBefore.senderBalancePros,
           note: 'Address already has on-chain history (nonce > 0). Ready for 0x53 gasless transactions.',
         })
       );
@@ -321,7 +403,7 @@ async function cmdActivate(config, flags) {
 
     if (snapBefore.senderBalanceWei < activationFeeWei) {
       throw new Error(
-        `Address ${wallet.address} has ${snapBefore.senderBalancePhrs} PHRS (nonce=0), which is below the 1-time activation fee (~${ethers.formatEther(activationFeeWei)} PHRS). Claim once from the Atlantic faucet, then rerun ./lab activate.`
+        `Address ${wallet.address} has ${snapBefore.senderBalancePros} PROS (nonce=0), which is below the 1-time activation fee (~${ethers.formatEther(activationFeeWei)} PROS). Claim once from the Atlantic faucet, then rerun ./lab activate.`
       );
     }
 
@@ -331,8 +413,8 @@ async function cmdActivate(config, flags) {
           status: 'ACTIVATION_PREVIEW',
           slot,
           address: wallet.address,
-          currentBalancePhrs: snapBefore.senderBalancePhrs,
-          estimatedOneTimeFeePhrs: ethers.formatEther(activationFeeWei),
+          currentBalancePros: snapBefore.senderBalancePros,
+          estimatedOneTimeFeePros: ethers.formatEther(activationFeeWei),
           framing: 'Activate once, run gasless after (0x53 preserves msg.sender with 0 sender gas afterwards).',
           nextStep: `Rerun with --broadcast: ./lab activate --account ${slot} --broadcast`,
         })
@@ -358,7 +440,7 @@ async function cmdActivate(config, flags) {
       txHash: txResp.hash,
       explorerUrl: `${config.network.explorerUrl}/tx/${txResp.hash}`,
       nonceAfter: snapAfter.latestNonce,
-      balanceAfterPhrs: snapAfter.senderBalancePhrs,
+      balanceAfterPros: snapAfter.senderBalancePros,
     };
     const file = await saveLocalReport('activate', out);
     console.log(toJson(out));
@@ -375,79 +457,7 @@ async function executeSponsoredStep(rpc, config, wallet, params, broadcast) {
       `Sender ${wallet.address} has ${pendingCheck.inFlightCount} pending txs (public RPC cap is 64). Wait for confirmations before broadcasting.`
     );
   }
-
-  const before = await captureStateSnapshot(rpc, config, wallet.address, params.payer);
-  const gasPlan = await sizeSponsoredGas(
-    rpc,
-    {
-      from: wallet.address,
-      to: params.to,
-      data: params.data,
-      value: params.value,
-      payer: params.payer,
-      payerData: params.payerData,
-    },
-    config,
-    params.explicitGasLimit ?? null
-  );
-
-  const signed = signSponsoredTransaction(wallet, {
-    chainId: BigInt(config.network.chainId),
-    nonce: pendingCheck.pendingNonce,
-    maxPriorityFeePerGas: gasPlan.maxPriorityFeePerGas,
-    maxFeePerGas: gasPlan.maxFeePerGas,
-    gasLimit: gasPlan.gasLimit,
-    to: params.to,
-    value: params.value ?? 0n,
-    data: params.data ?? '0x',
-    payer: params.payer,
-    payerData: params.payerData ?? '0x',
-    accessList: [],
-  });
-
-  const stepSummary = {
-    label: params.label,
-    broadcast,
-    sender: wallet.address,
-    to: params.to,
-    payer: params.payer,
-    valueWei: params.value ?? 0n,
-    data: params.data ?? '0x',
-    payerData: params.payerData ?? '0x',
-    nonce: pendingCheck.pendingNonce,
-    gasSizing: {
-      estimatedGas: gasPlan.estimatedGas,
-      estimationRejected: gasPlan.estimationError ? redactError(gasPlan.estimationError) : null,
-      chosenGasLimit: gasPlan.gasLimit,
-      upfrontReservePhrs: gasPlan.upfrontReservePhrs,
-    },
-    precomputedTxHash: signed.hash,
-    snapshotBefore: before,
-  };
-
-  if (!broadcast) {
-    stepSummary.note = 'Dry-run preview only. Add --broadcast to submit raw 0x53 transaction on-chain.';
-    return stepSummary;
-  }
-
-  try {
-    const returnedHash = await rpc.call('eth_sendRawTransaction', [signed.raw]);
-    stepSummary.broadcastHash = returnedHash;
-    await waitReceipt(rpc, signed.hash, config.gas.receiptTimeoutSeconds);
-    const after = await captureStateSnapshot(rpc, config, wallet.address, params.payer);
-    stepSummary.snapshotAfter = after;
-    stepSummary.forensics = await inspectTransactionForensics(rpc, config, signed.hash, {
-      before,
-      after,
-    });
-  } catch (err) {
-    const after = await captureStateSnapshot(rpc, config, wallet.address, params.payer);
-    stepSummary.snapshotAfter = after;
-    stepSummary.unconfirmed = redactError(err, [signed.hash]);
-    stepSummary.senderBalanceUnchanged = after.senderBalanceWei === before.senderBalanceWei;
-  }
-
-  return stepSummary;
+  return submitSponsoredStep(rpc, config, wallet, params, { broadcast });
 }
 
 async function cmdWarmup(config, flags) {
@@ -463,11 +473,11 @@ async function cmdWarmup(config, flags) {
     console.log(`=== Pharos Atlantic Step 1 Warmup (Account [${slot}]: ${wallet.address}) ===`);
     await askPrediction(
       `[Warmup 1/2 — Valid 0x53 Sponsored Call via FaucetSponsor]\n` +
-        `If gasLimit (+20% buffer) reserves 0.00012 PHRS upfront, while actual execution uses 48,000 gas (0.000048 PHRS),\n` +
+        `If gasLimit (+20% buffer) reserves 0.00012 PROS upfront, while actual execution uses 48,000 gas (0.000048 PROS),\n` +
         `how are Sender balance, FaucetSponsor daily quota, and SponsorRegistry pool debited?`,
       [1, 2, 3],
       2,
-      'Sender pays 0 PHRS; FaucetSponsor.willPay deducts upfront gasLimit*maxFee from your daily quota, while SponsorRegistry settles actual gasUsed*effectiveGasPrice.',
+      'Sender pays 0 PROS; FaucetSponsor.willPay deducts upfront gasLimit*maxFee from your daily quota, while SponsorRegistry settles actual gasUsed*effectiveGasPrice.',
       Boolean(flags.ci)
     );
 
@@ -495,8 +505,8 @@ async function cmdWarmup(config, flags) {
 
     await askPrediction(
       `[Warmup 2/2 — Intentional Sponsor Rejection]\n` +
-        `Next we craft a 0x53 tx requesting gasLimit = ${overQuotaGasLimit} (~0.015 PHRS upfront),\n` +
-        `which exceeds FaucetSponsor's 0.01 PHRS/day allowance while staying well under block gas limit. What happens?`,
+        `Next we craft a 0x53 tx requesting gasLimit = ${overQuotaGasLimit} (~0.015 PROS upfront),\n` +
+        `which exceeds FaucetSponsor's 0.01 PROS/day allowance while staying well under block gas limit. What happens?`,
       [1, 2],
       1,
       'FaucetSponsor.willPay rejects the over-quota upfront budget, declining sponsorship. If included, the failed transaction can charge the sender.',
@@ -552,7 +562,10 @@ async function cmdProbe(config, mode, flags) {
 
   const { wallet } = loadAccountWallet(slot);
   const rpc = createAtlanticRpc(config);
-  const payer = resolvePayerAddress(config, flags.payer || 'targeted');
+  const payer = resolvePayerAddress(config, flags.payer || 'challenge');
+  const successData =
+    process.env.PHAROS_REFERENCE_SUCCESS_DATA ||
+    new ethers.Interface(['function run(uint256 input)']).encodeFunctionData('run', [1n]);
 
   try {
     if (mode === 'spoof') {
@@ -563,7 +576,7 @@ async function cmdProbe(config, mode, flags) {
       await askPrediction(
         `[Probe: Identity Spoofing in payerData]\n` +
           `Zero-quota Account [${slot}] (${wallet.address}) encodes ${spoofedVictim} inside payerData.\n` +
-          `Which address does TargetedSponsor.willPay(PaymentContext) actually evaluate?`,
+          `Which address does the payer's willPay(PaymentContext) actually evaluate?`,
         [1, 2],
         2,
         'The Pharos node derives PaymentContext.sender from the signed transaction.',
@@ -578,7 +591,7 @@ async function cmdProbe(config, mode, flags) {
           label: 'probe-spoof-payerdata',
           payer,
           to: target,
-          data: flags.data || '0x5c36b186',
+          data: flags.data || successData,
           value: 0n,
           payerData: spoofedPayerData,
         },
@@ -601,7 +614,7 @@ async function cmdProbe(config, mode, flags) {
 
       await askPrediction(
         `[Probe: Business-Layer Revert (Input = 0)]\n` +
-          `Account [${slot}] sends a valid 0x53 call that passes TargetedSponsor.willPay, ` +
+          `Account [${slot}] sends a valid 0x53 call that passes the payer's willPay, ` +
           `but the target contract reverts during execution. What happens to quota & gas?`,
         [1, 2],
         2,
@@ -700,7 +713,10 @@ async function cmdSend(config, flags) {
   const { wallet } = loadAccountWallet(slot);
   const payer = resolvePayerAddress(config, flags.payer || 'targeted');
   const to = ethers.getAddress(flags.to || config.contracts.referenceApp || payer);
-  const data = flags.data || process.env.PHAROS_REFERENCE_SUCCESS_DATA || '0x5c36b186';
+  const data =
+    flags.data ||
+    process.env.PHAROS_REFERENCE_SUCCESS_DATA ||
+    new ethers.Interface(['function run(uint256 input)']).encodeFunctionData('run', [1n]);
   const value = flags.value ? BigInt(flags.value) : 0n;
   const payerData = flags['payer-data'] || '0x';
   const explicitGasLimit = flags['gas-limit'] ? BigInt(flags['gas-limit']) : null;
@@ -751,7 +767,7 @@ async function scanWorkspaceForLeakedKeys() {
   const skipDirs = new Set(['node_modules', '.git', 'reports', '.secrets']);
   const skipFiles = new Set(['.env', 'package-lock.json']);
   const envRawKeys = [];
-  for (const k of ['PRIVATE_KEY_WARMUP', 'PRIVATE_KEY_A', 'PRIVATE_KEY_B', 'PRIVATE_KEY_C', 'PRIVATE_KEY']) {
+  for (const k of ['PRIVATE_KEY_WARMUP', 'PRIVATE_KEY_A', 'PRIVATE_KEY_B', 'PRIVATE_KEY_C', 'PRIVATE_KEY', 'ORGANIZER_PRIVATE_KEY']) {
     const val = (process.env[k] || '').trim().replace(/^0x/i, '').toLowerCase();
     if (val.length === 64) envRawKeys.push(val);
   }
@@ -842,7 +858,7 @@ async function cmdProofPack(config) {
       ? confirmedTxs
           .map(
             (t) =>
-              `| \`${t.label}\` | \`${t.type}\` | ${t.status} | \`${t.sender.slice(0, 10)}...\` | \`${t.actualGasFeePhrs} PHRS\` | ${t.feeBearer} | [${t.txHash.slice(0, 12)}...](${t.explorerUrl}) |`
+              `| \`${t.label}\` | \`${t.type}\` | ${t.status} | \`${t.sender.slice(0, 10)}...\` | \`${t.actualGasFeePros} PROS\` | ${t.feeBearer} | [${t.txHash.slice(0, 12)}...](${t.explorerUrl}) |`
           )
           .join('\n')
       : '| *(Run challenges with `--broadcast` first)* | - | - | - | - | - | - |';
