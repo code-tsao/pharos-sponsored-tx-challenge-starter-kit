@@ -3,7 +3,7 @@
  * Challenge Kata 01 — Identity & Call Isolation (Unified Acceptance Boundary #1)
  *
  * Goal:
- *   Prove on Pharos Atlantic (Chain ID 688689) that:
+ *   Prove on Pharos Atlantic (Chain ID 688689), against the event's ChallengeSponsor, that:
  *   1. Zero-quota Account C cannot steal Account A's sponsorship by encoding A inside `payerData`.
  *   2. Account A cannot tamper with `value > 0` (or unauthorized target/selector/gas cap).
  *   3. Neither rejected attempt corrupts Account A or Account B's legitimate quota counters,
@@ -12,17 +12,26 @@
  * How this Kata works:
  *   All 0x53 RLP signing and RPC plumbing are handled for you. Complete the 2 `TODO_BUILDER`
  *   configuration blocks below so the script expresses your exact tamper vector and invariant checks!
+ *   Account B's control is sent once and reused from evidence/b-control.json. Pass --fresh-control
+ *   to send a new one.
  */
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ethers } from 'ethers';
-import { signSponsoredTransaction } from '../lib/sponsored_tx.js';
 import { KIT_ROOT, createAtlanticRpc, loadAccountWallet, loadKitConfig, redactError } from '../lib/env_and_rpc.mjs';
-import { sizeSponsoredGas } from '../lib/gas_sizer.mjs';
-import { captureStateSnapshot, inspectTransactionForensics } from '../lib/forensics.mjs';
+import { readChallengeQuota } from '../lib/forensics.mjs';
+import {
+  OUTCOME,
+  isCleanControl,
+  obtainBControl,
+  requireChallengeSponsor,
+  submitSponsoredStep,
+  toJson,
+} from '../lib/sponsored_step.mjs';
 
 const broadcast = process.argv.includes('--broadcast');
+const freshControl = process.argv.includes('--fresh-control');
 
 // ============================================================================
 // TODO_BUILDER [1/2]: Configure your Spoof & Tamper Payloads
@@ -50,69 +59,61 @@ export function buildIsolationVectors({ accountAAddress, allowedTarget, validCal
 // TODO_BUILDER [2/2]: Verify the Post-Execution Security Invariants
 // Return `true` only when every boundary invariant holds on-chain.
 // ============================================================================
-export function verifyIsolationInvariants({ cSpoofAttempt, aTamperAttempt, bControlForensics }) {
-  // A transport error, missing receipt, or application revert cannot prove a policy decline.
+export function verifyIsolationInvariants({ cSpoofAttempt, aTamperAttempt, bControlAttempt, aQuotaStart }) {
+  // A transport error, timeout, or application revert cannot prove a policy decline.
   // Builders can extend this with a verified, policy-specific admission rejection.
-  const cWasBlocked = cSpoofAttempt.forensics?.sponsorApproved === false;
-  const aTamperBlocked = aTamperAttempt.forensics?.sponsorApproved === false;
-  const bControlClean =
-    bControlForensics?.type === '0x53' &&
-    bControlForensics?.statusRaw === 1 &&
-    bControlForensics?.senderDeltaWei === 0n;
+  const cDeclineEvidence = declineEvidence(cSpoofAttempt);
+  const aTamperEvidence = declineEvidence(aTamperAttempt);
+  const cWasBlocked = cDeclineEvidence !== null;
+  const aTamperBlocked = aTamperEvidence !== null;
+  const bControlClean = isCleanControl(bControlAttempt);
+
+  // Declined attempts must leave A's budget exactly where it started.
+  const aQuotaAfter = aTamperAttempt.snapshotAfter?.challengeQuota?.remainingWei;
+  const aBudgetIntact =
+    aQuotaStart?.remainingWei !== undefined && aQuotaAfter !== undefined && aQuotaStart.remainingWei === aQuotaAfter;
 
   return {
     cWasBlocked,
+    cDeclineEvidence,
     aTamperBlocked,
+    aTamperEvidence,
     bControlClean,
-    allPassed: cWasBlocked && aTamperBlocked && bControlClean,
+    aBudgetIntact,
+    allPassed: cWasBlocked && aTamperBlocked && bControlClean && aBudgetIntact,
   };
 }
 
-async function tryBroadcast0x53(rpc, config, wallet, payer, txParams) {
-  const before = await captureStateSnapshot(rpc, config, wallet.address, payer);
-  const gas = await sizeSponsoredGas(
-    rpc,
-    { from: wallet.address, to: txParams.to, data: txParams.data, value: txParams.value, payer, payerData: txParams.payerData },
-    config,
-    txParams.explicitGasLimit
+/**
+ * Returns how a decline was proven, or null when it was not.
+ * - 'receipt': the transaction was included and the sponsor's willPay declined it.
+ * - 'pre-inclusion-rejection': the RPC refused the transaction, ChallengeSponsor's read-only
+ *   checkPayment gave a non-approval reason, and the sender's budget did not change.
+ * Timeouts never count.
+ */
+function declineEvidence(step) {
+  if (step.outcome === OUTCOME.INCLUDED && step.forensics?.sponsorApproved === false) return 'receipt';
+  const before = step.snapshotBefore?.challengeQuota?.remainingWei;
+  const after = step.snapshotAfter?.challengeQuota?.remainingWei;
+  // Registry and encoding errors are not policy decisions, even when the preview also declines.
+  const protocolError = /TX_SPONSOR_|TX_DECODE_FAILED|TX_GAS_PAYER_AUTH_NULL|TX_TYPE_NOT_SUPPORT|nonce/i.test(
+    step.rpcError?.message ?? ''
   );
-  const signed = signSponsoredTransaction(wallet, {
-    chainId: BigInt(config.network.chainId),
-    nonce: before.pendingNonce,
-    maxPriorityFeePerGas: gas.maxPriorityFeePerGas,
-    maxFeePerGas: gas.maxFeePerGas,
-    gasLimit: gas.gasLimit,
-    to: txParams.to,
-    value: txParams.value ?? 0n,
-    data: txParams.data ?? '0x',
-    payer,
-    payerData: txParams.payerData ?? '0x',
-  });
-
-  if (!broadcast) {
-    return { previewOnly: true, sender: wallet.address, hash: signed.hash, gasLimit: gas.gasLimit.toString() };
+  if (
+    step.outcome === OUTCOME.REJECTED &&
+    !protocolError &&
+    step.policyPreview?.approved === false &&
+    before !== undefined &&
+    before === after
+  ) {
+    return 'pre-inclusion-rejection';
   }
-
-  try {
-    await rpc.call('eth_sendRawTransaction', [signed.raw]);
-    let receipt = null;
-    const deadline = Date.now() + 90_000;
-    while (Date.now() < deadline && !receipt) {
-      receipt = await rpc.call('eth_getTransactionReceipt', [signed.hash]);
-      if (!receipt) await new Promise((r) => setTimeout(r, 2000));
-    }
-    const after = await captureStateSnapshot(rpc, config, wallet.address, payer);
-    const forensics = await inspectTransactionForensics(rpc, config, signed.hash, { before, after });
-    return { rejected: null, before, after, forensics };
-  } catch (err) {
-    const after = await captureStateSnapshot(rpc, config, wallet.address, payer);
-    return { rejected: redactError(err, [signed.hash]), before, after, forensics: null };
-  }
+  return null;
 }
 
 async function main() {
   const config = await loadKitConfig();
-  const payer = config.contracts.targetedSponsor;
+  const payer = requireChallengeSponsor(config);
   const target = config.contracts.referenceApp;
   if (!target) throw new Error('Set PHAROS_REFERENCE_APP before running Challenge 01.');
   const validCalldata =
@@ -131,46 +132,69 @@ async function main() {
 
   const rpc = createAtlanticRpc(config);
   try {
-    const cSpoofAttempt = await tryBroadcast0x53(rpc, config, walletC, payer, {
-      to: target,
-      data: validCalldata,
-      value: 0n,
-      payerData: vectors.spoofedPayerDataByC,
-    });
+    const quotaStart = {
+      A: await readChallengeQuota(rpc, payer, walletA.address),
+      B: await readChallengeQuota(rpc, payer, walletB.address),
+      C: await readChallengeQuota(rpc, payer, walletC.address),
+    };
 
-    const aTamperAttempt = await tryBroadcast0x53(rpc, config, walletA, payer, {
-      ...vectors.tamperedTxByA,
-      payerData: '0x',
-    });
+    const cSpoofAttempt = await submitSponsoredStep(
+      rpc,
+      config,
+      walletC,
+      {
+        label: 'c-spoof-payerdata',
+        payer,
+        to: target,
+        data: validCalldata,
+        value: 0n,
+        payerData: vectors.spoofedPayerDataByC,
+      },
+      { broadcast }
+    );
 
-    const bControlAttempt = await tryBroadcast0x53(rpc, config, walletB, payer, {
-      to: target,
-      data: validCalldata,
-      value: 0n,
-      payerData: '0x',
-    });
+    const aTamperAttempt = await submitSponsoredStep(
+      rpc,
+      config,
+      walletA,
+      { label: 'a-tamper', payer, ...vectors.tamperedTxByA, payerData: '0x' },
+      { broadcast }
+    );
+
+    const bControlAttempt = await obtainBControl(
+      rpc,
+      config,
+      walletB,
+      { payer, to: target, data: validCalldata, value: 0n, payerData: '0x' },
+      { broadcast, fresh: freshControl }
+    );
+
+    const quotaEnd = {
+      A: await readChallengeQuota(rpc, payer, walletA.address),
+      B: await readChallengeQuota(rpc, payer, walletB.address),
+      C: await readChallengeQuota(rpc, payer, walletC.address),
+    };
 
     const verdict = broadcast
-      ? verifyIsolationInvariants({
-          cSpoofAttempt,
-          aTamperAttempt,
-          bControlForensics: bControlAttempt.forensics,
-        })
+      ? verifyIsolationInvariants({ cSpoofAttempt, aTamperAttempt, bControlAttempt, aQuotaStart: quotaStart.A })
       : { note: 'Dry-run preview complete. Pass --broadcast to execute on Pharos Atlantic.' };
 
     const out = {
       challenge: '01-identity-and-call-isolation',
+      chainId: config.network.chainId,
       broadcast,
       payer,
       target,
       accounts: { A: walletA.address, B: walletB.address, C: walletC.address },
+      quotaStart,
       cSpoofAttempt,
       aTamperAttempt,
       bControlAttempt,
+      quotaEnd,
       verdict,
     };
 
-    const outStr = JSON.stringify(out, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
+    const outStr = toJson(out);
     console.log(outStr);
 
     if (broadcast) {

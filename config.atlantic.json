@@ -13,8 +13,9 @@
   "contracts": {
     "faucetSponsor": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
     "targetedSponsor": "0x78e4F60a08118F57b63f063bAC296cC38a4adA66",
+    "challengeSponsor": "",
     "sponsorRegistry": "0x6971878d08a820dcd2ac83a879752788ade4f6c5",
-    "referenceApp": "",
+    "referenceApp": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
     "racePoolSponsor": ""
   },
   "gas": {

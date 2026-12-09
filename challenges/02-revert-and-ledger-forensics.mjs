@@ -3,97 +3,85 @@
  * Challenge Kata 02 — Non-Obvious Ledger & Revert Accounting (Boundary #2)
  *
  * Goal:
- *   Demonstrate on Pharos Atlantic (Chain ID 688689) why shared Vault balance diffs are
- *   NOT sufficient for fee attribution, and prove two counter-intuitive 0x53 rules:
+ *   Demonstrate on Pharos Atlantic (Chain ID 688689), against the event's ChallengeSponsor, why
+ *   shared Vault balance diffs are NOT sufficient for fee attribution, and prove two
+ *   counter-intuitive 0x53 rules:
  *   1. A sponsored 0x53 call whose target reverts (`input = 0` -> receipt status `0x0`)
  *      STILL consumes quota and charges actual gas (`gasUsed * effectiveGasPrice`) to the Payer,
  *      while Sender A's PHRS balance delta is `0`.
  *   2. A direct self-paid `0x02` call to `ISponsor.willPay` charges Sender A directly for gas,
- *      not the SponsorRegistry pool.
- *   3. Account B's reserved quota remains unaffected and executes a clean control 0x53 tx.
+ *      not the SponsorRegistry pool, and cannot spend A's budget.
+ *   3. Account B's budget is independent of A's, and B's clean control 0x53 tx succeeds.
+ *
+ * Account B's control is sent once and reused from evidence/b-control.json. Pass --fresh-control
+ * to send a new one.
  */
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ethers } from 'ethers';
-import { WILLPAY_SIGNATURE, signSponsoredTransaction } from '../lib/sponsored_tx.js';
+import { WILLPAY_SIGNATURE } from '../lib/sponsored_tx.js';
 import { KIT_ROOT, createAtlanticRpc, loadAccountWallet, loadKitConfig, redactError } from '../lib/env_and_rpc.mjs';
-import { sizeSponsoredGas } from '../lib/gas_sizer.mjs';
-import { captureStateSnapshot, inspectTransactionForensics } from '../lib/forensics.mjs';
+import { captureStateSnapshot, inspectTransactionForensics, readChallengeQuota } from '../lib/forensics.mjs';
+import {
+  OUTCOME,
+  isCleanControl,
+  obtainBControl,
+  requireChallengeSponsor,
+  submitSponsoredStep,
+  toJson,
+} from '../lib/sponsored_step.mjs';
 
 const broadcast = process.argv.includes('--broadcast');
+const freshControl = process.argv.includes('--fresh-control');
 
 // ============================================================================
 // TODO_BUILDER: Reconcile exact fee bearer & ledger invariants from receipts
 // ============================================================================
 export function reconcileLedgerAccounting({ aRevertStep, aDirectWillPayStep, bControlStep }) {
-  const revertf = aRevertStep.forensics;
-  const directf = aDirectWillPayStep.forensics;
-  const controlf = bControlStep.forensics;
+  const revertf = aRevertStep.outcome === OUTCOME.INCLUDED ? aRevertStep.forensics : null;
+  const directf = aDirectWillPayStep.outcome === OUTCOME.INCLUDED ? aDirectWillPayStep.forensics : null;
 
   // 1. Business revert under 0x53: status is 0, Sender A paid 0 PHRS, Payer bore actualGasFeeWei
-  const revertChargedToPayer =
+  const revertChargedToPayer = Boolean(
     revertf?.type === '0x53' &&
-    revertf?.statusRaw === 0 &&
-    revertf.sponsorApproved === true &&
-    revertf?.senderDeltaWei === 0n &&
-    BigInt(revertf?.actualGasFeeWei ?? 0n) > 0n;
+      revertf?.statusRaw === 0 &&
+      revertf.sponsorApproved === true &&
+      revertf?.senderDeltaWei === 0n &&
+      BigInt(revertf?.actualGasFeeWei ?? 0n) > 0n
+  );
 
-  // 2. Direct 0x02 call to willPay: Sender A bore its own gas (senderDeltaWei == -actualGasFeeWei)
-  const directChargedToSender =
+  // 1b. The approved reservation stays spent even though the target reverted.
+  const aBefore = aRevertStep.snapshotBefore?.challengeQuota?.remainingWei;
+  const aAfter = aRevertStep.snapshotAfter?.challengeQuota?.remainingWei;
+  const reservation = revertf?.sponsorLogs?.find((l) => l.kind === 'CHALLENGE_QUOTA_RESERVED')?.reservedWei;
+  const quotaSpentOnRevert = Boolean(
+    aBefore !== undefined && aAfter !== undefined && reservation !== undefined && aBefore - aAfter === reservation
+  );
+
+  // 2. Direct 0x02 call to willPay: Sender A bore its own gas and A's budget did not move
+  const directChargedToSender = Boolean(
     directf &&
-    directf.type !== '0x53' &&
-    directf.senderDeltaWei === -BigInt(directf.actualGasFeeWei);
+      directf.type !== '0x53' &&
+      directf.senderDeltaWei === -BigInt(directf.actualGasFeeWei)
+  );
+  const directBudgetUntouched =
+    aDirectWillPayStep.snapshotBefore?.challengeQuota?.remainingWei !== undefined &&
+    aDirectWillPayStep.snapshotBefore.challengeQuota.remainingWei ===
+      aDirectWillPayStep.snapshotAfter?.challengeQuota?.remainingWei;
 
   // 3. Account B control 0x53: status is 1, Sender B paid 0 PHRS
-  const bControlIntact =
-    controlf?.type === '0x53' &&
-    controlf?.statusRaw === 1 &&
-    controlf?.senderDeltaWei === 0n;
+  const bControlIntact = isCleanControl(bControlStep);
 
   return {
     revertChargedToPayer,
+    quotaSpentOnRevert,
     directChargedToSender,
+    directBudgetUntouched,
     bControlIntact,
-    allPassed: Boolean(revertChargedToPayer && directChargedToSender && bControlIntact),
+    allPassed:
+      revertChargedToPayer && quotaSpentOnRevert && directChargedToSender && directBudgetUntouched && bControlIntact,
   };
-}
-
-async function runSponsored(rpc, config, wallet, payer, to, data, explicitGasLimit = null) {
-  const before = await captureStateSnapshot(rpc, config, wallet.address, payer);
-  const gas = await sizeSponsoredGas(
-    rpc,
-    { from: wallet.address, to, data, value: 0n, payer, payerData: '0x' },
-    config,
-    explicitGasLimit
-  );
-  const signed = signSponsoredTransaction(wallet, {
-    chainId: BigInt(config.network.chainId),
-    nonce: before.pendingNonce,
-    maxPriorityFeePerGas: gas.maxPriorityFeePerGas,
-    maxFeePerGas: gas.maxFeePerGas,
-    gasLimit: gas.gasLimit,
-    to,
-    value: 0n,
-    data,
-    payer,
-    payerData: '0x',
-  });
-
-  if (!broadcast) {
-    return { previewOnly: true, sender: wallet.address, hash: signed.hash, gasLimit: gas.gasLimit };
-  }
-
-  await rpc.call('eth_sendRawTransaction', [signed.raw]);
-  let receipt = null;
-  const deadline = Date.now() + 90_000;
-  while (Date.now() < deadline && !receipt) {
-    receipt = await rpc.call('eth_getTransactionReceipt', [signed.hash]);
-    if (!receipt) await new Promise((r) => setTimeout(r, 2000));
-  }
-  const after = await captureStateSnapshot(rpc, config, wallet.address, payer);
-  const forensics = await inspectTransactionForensics(rpc, config, signed.hash, { before, after });
-  return { before, after, forensics };
 }
 
 async function runDirectSelfPaidWillPay(rpc, config, wallet, payer) {
@@ -101,33 +89,43 @@ async function runDirectSelfPaidWillPay(rpc, config, wallet, payer) {
   const calldata = iface.encodeFunctionData('willPay', [
     [BigInt(config.network.chainId), wallet.address, 0n, 100_000n, 1_000_000_000n, 0n, [[payer, 0n, '0x']], '0x'],
   ]);
+  const step = { label: 'a-direct-willpay', chainId: config.network.chainId, sender: wallet.address, to: payer, payer: null };
   if (!broadcast) {
-    return { previewOnly: true, sender: wallet.address, to: payer, selector: calldata.slice(0, 10) };
+    return { ...step, outcome: OUTCOME.PREVIEW, selector: calldata.slice(0, 10) };
   }
   const before = await captureStateSnapshot(rpc, config, wallet.address, payer);
   const gasPrice = BigInt(await rpc.call('eth_gasPrice', []));
   const connected = wallet.connect(rpc.provider);
-  const txResp = await connected.sendTransaction({
-    to: payer,
-    data: calldata,
-    gasLimit: 120_000n,
-    maxFeePerGas: gasPrice,
-    maxPriorityFeePerGas: 0n,
-  });
+  let txResp;
+  try {
+    txResp = await connected.sendTransaction({
+      to: payer,
+      data: calldata,
+      gasLimit: 120_000n,
+      maxFeePerGas: gasPrice,
+      maxPriorityFeePerGas: 0n,
+    });
+  } catch (err) {
+    const after = await captureStateSnapshot(rpc, config, wallet.address, payer);
+    return { ...step, outcome: OUTCOME.REJECTED, rpcError: redactError(err), snapshotBefore: before, snapshotAfter: after };
+  }
   let receipt = null;
-  const deadline = Date.now() + 90_000;
+  const deadline = Date.now() + (config.gas.receiptTimeoutSeconds || 90) * 1000;
   while (Date.now() < deadline && !receipt) {
     receipt = await rpc.call('eth_getTransactionReceipt', [txResp.hash]);
     if (!receipt) await new Promise((r) => setTimeout(r, 2000));
   }
   const after = await captureStateSnapshot(rpc, config, wallet.address, payer);
+  if (!receipt) {
+    return { ...step, outcome: OUTCOME.TIMEOUT, txHash: txResp.hash, snapshotBefore: before, snapshotAfter: after };
+  }
   const forensics = await inspectTransactionForensics(rpc, config, txResp.hash, { before, after });
-  return { before, after, forensics };
+  return { ...step, outcome: OUTCOME.INCLUDED, snapshotBefore: before, snapshotAfter: after, forensics };
 }
 
 async function main() {
   const config = await loadKitConfig();
-  const payer = config.contracts.targetedSponsor;
+  const payer = requireChallengeSponsor(config);
   const target = config.contracts.referenceApp;
   if (!target) {
     throw new Error('Set PHAROS_REFERENCE_APP in .env before running Challenge 02.');
@@ -142,34 +140,59 @@ async function main() {
 
   const rpc = createAtlanticRpc(config);
   try {
-    // Pass explicit fallback gasLimit on the reverting call because eth_estimateGas reverts on input=0!
-    const aRevertStep = await runSponsored(
+    const bQuotaStart = await readChallengeQuota(rpc, payer, walletB.address);
+
+    // Pass an explicit gasLimit on the reverting call because eth_estimateGas reverts on input=0.
+    const aRevertStep = await submitSponsoredStep(
       rpc,
       config,
       walletA,
-      payer,
-      target,
-      revertData,
-      BigInt(config.gas.fallbackGasLimit)
+      {
+        label: 'a-approved-then-reverts',
+        payer,
+        to: target,
+        data: revertData,
+        value: 0n,
+        payerData: '0x',
+        explicitGasLimit: BigInt(config.gas.fallbackGasLimit),
+      },
+      { broadcast }
     );
     const aDirectWillPayStep = await runDirectSelfPaidWillPay(rpc, config, walletA, payer);
-    const bControlStep = await runSponsored(rpc, config, walletB, payer, target, successData);
+
+    // B's budget must be untouched by everything A did.
+    const bQuotaAfterA = await readChallengeQuota(rpc, payer, walletB.address);
+    const bControlStep = await obtainBControl(
+      rpc,
+      config,
+      walletB,
+      { payer, to: target, data: successData, value: 0n, payerData: '0x' },
+      { broadcast, fresh: freshControl }
+    );
 
     const verdict = broadcast
-      ? reconcileLedgerAccounting({ aRevertStep, aDirectWillPayStep, bControlStep })
+      ? {
+          ...reconcileLedgerAccounting({ aRevertStep, aDirectWillPayStep, bControlStep }),
+          bBudgetIndependentOfA:
+            bQuotaStart.remainingWei !== undefined && bQuotaStart.remainingWei === bQuotaAfterA.remainingWei,
+        }
       : { note: 'Dry-run preview complete. Pass --broadcast to execute on Pharos Atlantic.' };
+    if (broadcast) verdict.allPassed = verdict.allPassed && verdict.bBudgetIndependentOfA;
 
     const out = {
       challenge: '02-revert-and-ledger-forensics',
+      chainId: config.network.chainId,
       broadcast,
       payer,
       target,
+      bQuotaStart,
       aRevertStep,
       aDirectWillPayStep,
+      bQuotaAfterA,
       bControlStep,
       verdict,
     };
-    const outStr = JSON.stringify(out, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
+    const outStr = toJson(out);
     console.log(outStr);
 
     if (broadcast) {
