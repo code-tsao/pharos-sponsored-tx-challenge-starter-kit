@@ -13,6 +13,8 @@
 import { ethers } from 'ethers';
 import { signSponsoredTransaction } from '../../lib/sponsored_tx.js';
 import { sizeSponsoredGas } from '../../lib/gas_sizer.mjs';
+import { isChallengeSponsor } from '../../lib/forensics.mjs';
+import { readChallengeGasCap } from '../../lib/sponsored_step.mjs';
 
 const registryIface = new ethers.Interface([
   'function lockedBalanceOf(address sponsor) view returns (uint256)',
@@ -64,6 +66,15 @@ export class SponsoredPreflightGuard {
       };
     }
 
+    // Cap the sponsored estimate at the sponsor's per-tx gas limit. Without a ceiling the node
+    // estimates at its default gas cap, willPay rejects it (GasLimitTooHigh) and every call fails.
+    // Callers using another sponsor can pass txRequest.estimateGasCeiling explicitly.
+    const estimateGasCeiling =
+      txRequest.estimateGasCeiling ??
+      (isChallengeSponsor(this.config, txRequest.payer)
+        ? await readChallengeGasCap(this.rpc, txRequest.payer)
+        : null);
+
     // Tight +20% gas sizing so willPay doesn't over-deduct user quota
     const gasPlan = await sizeSponsoredGas(
       this.rpc,
@@ -74,6 +85,7 @@ export class SponsoredPreflightGuard {
         value: txRequest.value,
         payer: txRequest.payer,
         payerData: txRequest.payerData,
+        estimateGasCeiling,
       },
       this.config
     );
